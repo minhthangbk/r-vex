@@ -306,6 +306,26 @@ module tb_fpu_pipe;
         i_rdata = pk(32'd0, 32'd0, 32'd0, fadd2(6'd20, 6'd4, 6'd6), 32'd0, 32'd0, 32'd0, 32'd0); hold;
         i_rdata = 256'd0; repeat (2) cyc;
         chk("FP-14 T20 FP pair rB half pending (r7): one cycle", dut.u_piu.fpstall, pc0 + 1);
+        // T21 FP-14 (r33 K0d term sweep, mutate.py --terms): the forms that match exactly although a pair field names the
+        // pending register's pair (r9 pending; field 8 = pair 4): a) ALU add r20 = r8 + r4, register form (imm type 00) in
+        // slot 4: not held (FP-M64: sq without the 0x0F opcode test); b) ALU add r20 = r8 + 12, imm type 01, s[4:2] = 3'd3
+        // in slot 4: not held (FP-M65: fp without the opcode test); c) undefined FP form imm type 11 sub-op 7, rD 8: not
+        // held (FP-M63: sub-op 7 taken as defined)
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd9, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
+        pc0 = dut.u_piu.fpstall;
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`ALU_ADD, 6'd20, 6'd8, 6'd4), 32'd0, 32'd0, 32'd0, 32'd0); hold;
+        i_rdata = 256'd0; repeat (2) cyc;
+        chk("FP-14 T21 ALU add reading r8 (imm type 00, slot 4) is not held by a pending r9", dut.u_piu.fpstall, pc0);
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd9, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
+        pc0 = dut.u_piu.fpstall;
+        i_rdata = pk(32'd0, 32'd0, 32'd0, ri(`ALU_ADD, 6'd20, 6'd8, 9'd12), 32'd0, 32'd0, 32'd0, 32'd0); hold;
+        i_rdata = 256'd0; repeat (2) cyc;
+        chk("FP-14 T21 ALU add r8 + imm (imm type 01, slot 4) is not held by a pending r9", dut.u_piu.fpstall, pc0);
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd9, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
+        pc0 = dut.u_piu.fpstall;
+        i_rdata = pk(32'd0, 32'd0, 32'd0, {`SQ_SIMD4, 2'b11, 6'd8, 6'd4, 6'd6, 3'd7, 2'b00}, 32'd0, 32'd0, 32'd0, 32'd0); hold;
+        i_rdata = 256'd0; repeat (2) cyc;
+        chk("FP-14 T21 undefined FP form (imm 11 sub 7, rD r8) is not held by a pending r9", dut.u_piu.fpstall, pc0);
         // T14 FP-13 an FP op right before STOP still writes its result
         i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd48, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
         i_rdata = {224'd0, `OP_STOP, 25'd0};
