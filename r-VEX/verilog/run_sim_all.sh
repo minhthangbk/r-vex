@@ -148,12 +148,18 @@ for seed in 1 2 3; do
     echo "### Running  tb_cmpbr seed $seed ###" | tee -a "$LOG"
     vvp tb_cmpbr.vvp +SEED=$seed | tee -a "$LOG"
 done
-# MSI coherence: 2 x L1D + atomic snooping bus + L2, random traffic, 4 seeds
+# MSI coherence: 2 x L1D + atomic snooping bus + L2, random traffic, 4 seeds. Main repo flow v1.44 per-cycle phase
+# (toolchain/sim/phase.py, user 2026-11-24 "tắt tb_coherence đến khi core đạt performance của B4860"): the gate sets
+# RVEX_CACHE_SIMS_OFF=1 and these four plain runs are skipped (the DPF / bus / WBB / geometry variants below stay)
+if [ "${RVEX_CACHE_SIMS_OFF:-0}" = 1 ]; then
+    echo "PHASE-SKIPPED tb_coherence seeds 1-4 (per-cycle phase: cache-system simulations off, user 2026-11-24)" | tee -a "$LOG"
+else
 iverilog -g2012 -I . -o tb_coherence.vvp l1d_cache.v coh_bus.v l2_cache.v tb_coherence.v
 for seed in 1 2 3 4; do
     echo "### Running  tb_coherence seed $seed ###" | tee -a "$LOG"
     vvp tb_coherence.vvp +SEED=$seed +CYCLES=50000 | tee -a "$LOG"
 done
+fi
 # the same with the L1D stream prefetch buffer (prefetch.md DPF-03): 4 sparse seeds (idle gaps
 # for prefetches) and 2 dense seeds
 iverilog -g2012 -I . -Ptb_coherence.DPF=4 -o tb_coherence_pf.vvp l1d_cache.v coh_bus.v l2_cache.v tb_coherence.v
