@@ -60,6 +60,7 @@ module tb_fpu_pipe;
     end endtask
     task cyc; begin @(posedge clk); #1; end endtask
     reg [11:0] pcw;
+    reg [11:0] tgt;   // T22 goto target
     task hold; integer w; begin pcw = i_addr; w = 0;   // keep driving the packet until the PC moves (max 12 cycles)
         while (i_addr == pcw && w < 12) begin cyc; w = w + 1; end
         if (i_addr == pcw) $display("TIMEOUT tb_fpu_pipe: the packet at %0d never committed", pcw); end endtask
@@ -326,6 +327,43 @@ module tb_fpu_pipe;
         i_rdata = pk(32'd0, 32'd0, 32'd0, {`SQ_SIMD4, 2'b11, 6'd8, 6'd4, 6'd6, 3'd7, 2'b00}, 32'd0, 32'd0, 32'd0, 32'd0); hold;
         i_rdata = 256'd0; repeat (2) cyc;
         chk("FP-14 T21 undefined FP form (imm 11 sub 7, rD r8) is not held by a pending r9", dut.u_piu.fpstall, pc0);
+        // T22 FP-14 (r33 K2, BUG-436): an immediate or offset field is no register field. With r8 pending (fadd r8, slot 4):
+        // a) add r20 = r4 + 64 (imm type 01, syl[10:5] = 8) in slot 4, b) ldw r21 = 64[r0] (offset syl[10:5] = 8) in slot 2,
+        // c) goto T (T[5:0] = 8: syl[10:5] = 8) in slot 0 are not held (FP-M67 / FP-M68 / FP-M69); controls, each held one
+        // cycle: d) add r20 = r8 + 0 (rA), e) stw 0[r0] = r8 (data rD), f) ldw r21 = 0[r8] (base)
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd8, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
+        pc0 = dut.u_piu.fpstall;
+        i_rdata = pk(32'd0, 32'd0, 32'd0, ri(`ALU_ADD, 6'd20, 6'd4, 9'd64), 32'd0, 32'd0, 32'd0, 32'd0); hold;
+        i_rdata = 256'd0; repeat (2) cyc;
+        chk("T22a add r4+64 (imm names r8): not held", dut.u_piu.fpstall, pc0);
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd8, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
+        pc0 = dut.u_piu.fpstall;
+        i_rdata = pk(32'd0, 32'd0, 32'd0, 32'd0, 32'd0, {`MEM_LDW, `NO_IMM, 6'd21, 6'd0, 9'd64, 2'b0}, 32'd0, 32'd0); hold;
+        i_rdata = 256'd0; repeat (2) cyc;
+        chk("T22b ldw 64[r0] (offset names r8): not held", dut.u_piu.fpstall, pc0);
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd8, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
+        pc0 = dut.u_piu.fpstall;
+        tgt = {i_addr[11:6] + 6'd1, 6'd8};
+        i_rdata = pk(32'd0, 32'd0, 32'd0, 32'd0, 32'd0, 32'd0, 32'd0, {`CTRL_GOTO, 2'b00, 6'd0, tgt, 3'd0, 2'b0}); hold;
+        chk("T22c goto lands on its target", i_addr, tgt);
+        i_rdata = 256'd0; repeat (2) cyc;
+        chk("T22c goto (offset names r8): not held", dut.u_piu.fpstall, pc0);
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd8, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
+        pc0 = dut.u_piu.fpstall;
+        i_rdata = pk(32'd0, 32'd0, 32'd0, ri(`ALU_ADD, 6'd20, 6'd8, 9'd0), 32'd0, 32'd0, 32'd0, 32'd0); hold;
+        i_rdata = 256'd0; repeat (2) cyc;
+        chk("T22d add r8+0 (rA of imm form): held 1", dut.u_piu.fpstall, pc0 + 1);
+        chk("T22d the imm form reads the FP result", dut.gr[20], 32'h40700000);
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd8, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
+        pc0 = dut.u_piu.fpstall;
+        i_rdata = pk(32'd0, 32'd0, 32'd0, 32'd0, 32'd0, {`MEM_STW, `NO_IMM, 6'd8, 6'd0, 9'd0, 2'b0}, 32'd0, 32'd0); hold;
+        i_rdata = 256'd0; repeat (2) cyc;
+        chk("T22e stw 0[r0] = r8 (store data): held 1", dut.u_piu.fpstall, pc0 + 1);
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd8, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
+        pc0 = dut.u_piu.fpstall;
+        i_rdata = pk(32'd0, 32'd0, 32'd0, 32'd0, 32'd0, {`MEM_LDW, `NO_IMM, 6'd21, 6'd8, 9'd0, 2'b0}, 32'd0, 32'd0); hold;
+        i_rdata = 256'd0; repeat (2) cyc;
+        chk("T22f ldw 0[r8] (base): held 1", dut.u_piu.fpstall, pc0 + 1);
         // T14 FP-13 an FP op right before STOP still writes its result
         i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd48, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
         i_rdata = {224'd0, `OP_STOP, 25'd0};

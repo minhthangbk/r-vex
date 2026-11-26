@@ -554,7 +554,7 @@ module rvex_core #(
     // FP-19: the defined forms of the FP family (imm type 01 sub-ops 0..7, imm type 11 sub-ops 4..6)
     function fpx_def; input [1:0] imt; input [2:0] sub; begin
         fpx_def = imt == 2'b01 || (imt == 2'b11 && sub >= 3'd4 && sub <= 3'd6); end endfunction
-    function fhit; input [5:0] d; input [31:0] s; input pair; reg lq, sq, fp, qd, od; begin
+    function fhit; input [5:0] d; input [31:0] s; input pair; reg lq, sq, fp, qd, od, im, co; begin
         // Codex R59-02 / R60-01 (FP-14): every field matches by its own width: a pair field by pair, a quad field by quad, a
         // scalar field exactly (the rD of dot4 / dot8 / scalar fmadd, the base of ldq / ldo); an undefined 0x0F form exactly
         lq = pair && s[31:25] == `MEM_LDQ;                            // LQ-01: pairs [22:18] / [10:6], base [16:11]
@@ -563,11 +563,20 @@ module rvex_core #(
         // r32 SD-05: a dot8 (0x0F imm type 10) writes the scalar rD [22:17], reads the quads [16:13] / [10:7]
         qd = pair && s[31:25] == `SQ_SIMD4 && s[24:23] == 2'b10;
         od = pair && s[31:25] == `MEM_LDO;        // r32 LO-05: an ldo writes the quads [22:19] / [10:7], reads base [16:11]
+        // r33 K2 (BUG-436): an immediate or offset field names no register: the ALU / MUL / slct short-immediate and BRIMM
+        // forms (imm type 01 / 11, immediate syl[10:2]; not 0x0F, whose imm type selects the op), the plain loads, stores
+        // and pft (offset syl[10:2]) compare rD / rA only; the control ops goto .. rfi (offset syl[16:5]) rD only (the
+        // implicit SP / LR reads of a slot-0 control op are the c0 term of fdep)
+        im = ((s[31] || s[31:29] == 3'b011 || (s[31:28] == 4'b0000 && s[31:25] != `SQ_SIMD4)) && s[24:23] != 2'b00) ||
+             (s[31:25] >= `MEM_LDW && s[31:25] <= `MEM_PFT);
+        co = s[31:25] >= `CTRL_GOTO && s[31:25] <= `CTRL_RFI;
         fhit = od ? (s[22:19] == d[5:2] || s[16:11] == d || s[10:7] == d[5:2])
              : qd ? (s[22:17] == d || s[16:13] == d[5:2] || s[10:7] == d[5:2])
              : lq ? (s[22:18] == d[5:1] || s[16:11] == d || s[10:6] == d[5:1])
              : sq ? (s[22:17] == d || s[16:12] == d[5:1] || s[10:6] == d[5:1])
              : fp ? (s[22:18] == d[5:1] || s[16:12] == d[5:1] || s[10:6] == d[5:1])
+             : co ? (s[22:17] == d)
+             : im ? (s[22:17] == d || s[16:11] == d)
                   : (s[22:17] == d || s[16:11] == d || s[10:5] == d); end endfunction
     // every signal the match reads is an argument (a continuous assignment re-evaluates on its operands only)
     function fdep; input [5:0] d; input [255:0] pk; input c0; begin
