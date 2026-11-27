@@ -10,7 +10,7 @@ module tb_simd4;
     integer pass = 0, fail = 0, fd, n, nv = 0, nexp = -1;
     reg [31:0] sub_r, a0, a1, b0, b1, acc, exp_v;
     wire [31:0] res;
-    simd4 u(.sub(sub_r[2:0]), .q(1'b0), .a2(32'd0), .a3(32'd0), .b2(32'd0), .b3(32'd0), .a0(a0), .a1(a1), .b0(b0), .b1(b1), .acc(acc), .result(res));
+    simd4 u(.sub(sub_r[2:0]), .q(1'b0), .cx(1'b0), .a2(32'd0), .a3(32'd0), .b2(32'd0), .b3(32'd0), .a0(a0), .a1(a1), .b0(b0), .b1(b1), .acc(acc), .result(res));
     task chk; input [511:0] nm; input [63:0] got, e; begin
         if (got === e) begin pass = pass + 1; $display("PASS %0s got=%0h", nm, got); end
         else begin fail = fail + 1; $display("FAIL %0s got=%0h expected=%0h", nm, got, e); end
@@ -62,9 +62,9 @@ module tb_simd4;
         P(1, NOP, NOP, NOP, NOP, q4(14, 2, 4, 4), q4(15, 2, 4, 5), q4(16, 2, 4, 6), q4(17, 2, 4, 7));
         // r3 and r5 (pair partners) written in the packet that reads them
         P(2, NOP, ri(`ALU_ADD, 5, 0, 0), ri(`ALU_ADD, 3, 0, 0), NOP, q4(18, 2, 4, 0), q4(19, 4, 2, 0), NOP, NOP);
-        // undefined forms: odd A field, imm type 11 sub-op 0 (r32; imm type 01 is the FP family, FP-18), odd B field, slots 0-3; slot 6 valid
+        // undefined forms: odd A field, imm type 11 sub-op 3 (r32; imm type 01 is the FP family, FP-18; r33 K3b sub-ops 0..2 are cmpy.md), odd B field, slots 0-3; slot 6 valid
         // (Codex R57 F3: slots 1 and 2 too, mutants SQ-M17 / SQ-M18 open their write paths)
-        P(3, q4(25, 6, 8, 0), q4(28, 6, 8, 0), q4(29, 6, 8, 0), q4(26, 6, 8, 0), q4(22, 7, 8, 0), {`SQ_SIMD4, 2'b11, 6'd23, 6'd6, 6'd8, 3'd0, 2'b00},   /* r32: imm type 01 is fmadd (fpu.md FP-18); 11 sub-op 0 stays undefined (FP-19) */
+        P(3, q4(25, 6, 8, 0), q4(28, 6, 8, 0), q4(29, 6, 8, 0), q4(26, 6, 8, 0), q4(22, 7, 8, 0), {`SQ_SIMD4, 2'b11, 6'd23, 6'd6, 6'd8, 3'd3, 2'b00},   /* r32: imm type 01 is fmadd (fpu.md FP-18); r33 K3b: 11 sub-op 3 stays undefined (cmpy.md CX-05; 0..2 are cmpy15 / cmpyc15 / cmpyr15) */
           q4(27, 6, 8, 0), q4(24, 6, 9, 0));
         P(4, {`OP_STOP, 25'd0}, NOP, NOP, NOP, NOP, NOP, NOP, NOP);
         repeat (2) @(posedge clk); reset = 0; #1;
@@ -93,7 +93,7 @@ module tb_simd4;
         chk("SQ-06 pair partner r5 written in the packet is read old", c.gr[19], 32'h5F);
         chk("SQ-06 the packet's ALU writes land (r3)", c.gr[3], 32'd0);
         chk("SQ-05 odd A field writes nothing", c.gr[22], 32'hCAFE);
-        chk("SQ-05 imm type 11 sub-op 0 writes nothing (r32 FP-19)", c.gr[23], 32'hCAFE);
+        chk("SQ-05 imm type 11 sub-op 3 writes nothing (FP-19, cmpy.md CX-05)", c.gr[23], 32'hCAFE);
         chk("SQ-05 odd B field writes nothing", c.gr[24], 32'hCAFE);
         chk("SQ-05 slot 0 writes nothing", c.gr[25], 32'hCAFE);
         chk("SQ-05 slot 3 writes nothing", c.gr[26], 32'hCAFE);

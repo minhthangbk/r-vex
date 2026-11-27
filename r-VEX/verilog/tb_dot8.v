@@ -11,7 +11,7 @@ module tb_dot8;
     integer pass = 0, fail = 0, fd, n, nv = 0, nexp = -1;
     reg [31:0] sub_r, a0, a1, a2, a3, b0, b1, b2, b3, acc, exp_v;
     wire [31:0] res;
-    simd4 u(.sub(sub_r[2:0]), .q(1'b1), .a0(a0), .a1(a1), .a2(a2), .a3(a3), .b0(b0), .b1(b1), .b2(b2), .b3(b3),
+    simd4 u(.sub(sub_r[2:0]), .q(1'b1), .cx(1'b0), .a0(a0), .a1(a1), .a2(a2), .a3(a3), .b0(b0), .b1(b1), .b2(b2), .b3(b3),
             .acc(acc), .result(res));
     task chk; input [511:0] nm; input [63:0] got, e; begin
         if (got === e) begin pass = pass + 1; $display("PASS %0s got=%0h", nm, got); end

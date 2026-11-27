@@ -7,7 +7,7 @@
 //   B5 stq slot 3 of words 4..7 beside ldw slot 2 of word 5: the load reads the old word (SQS-05, MEM2-03)
 //   B6 asrpk r8:r9 >> 15 in every slot 0..7                                          (AP-02, AP-03)
 //   B7 asrpk >> 0 / >> 31: each half truncated, arithmetic                           (AP-02)
-//   B8 asrpk odd rA, mode 01, imm type 00: nothing written                           (AP-04)
+//   B8 asrpk odd rA, mode 01, imm type 10: nothing written (imm type 00: pk16.md)     (AP-04, PK-06)
 //   B9 FP-14: fadd r8 / fadd r9 pending -> the next packet's asrpk of r8:r9 is held one cycle and reads the result;
 //      fadd r10 pending -> not held                                                   (AP-05)
 //   B10 FP-14: fadd r11 pending -> the next packet's stq with pair A r10:r11 is held one cycle (SQS-08)
@@ -117,10 +117,10 @@ module tb_k3a;
         chk("B7 asrpk >> 31 arithmetic", dut0.gr[21], 32'hFFFF0000);
         // B8
         dut0.gr[20] = 32'hCAFE0001; dut0.gr[21] = 32'hCAFE0002; dut0.gr[22] = 32'hCAFE0003;
-        i0 = pk(0, 0, 0, 0, 0, asrpk(22, 8, 15, 0, 0), asrpk(21, 8, 15, 1, 1), asrpk(20, 9, 15, 0, 1)); cyc; i0 = 0; cyc;
+        i0 = pk(0, 0, 0, 0, 0, asrpk(22, 8, 15, 0, 2), asrpk(21, 8, 15, 1, 1), asrpk(20, 9, 15, 0, 1)); cyc; i0 = 0; cyc;
         chk("B8 asrpk odd rA writes nothing", dut0.gr[20], 32'hCAFE0001);
         chk("B8 asrpk mode 01 writes nothing", dut0.gr[21], 32'hCAFE0002);
-        chk("B8 asrpk imm type 00 writes nothing", dut0.gr[22], 32'hCAFE0003);
+        chk("B8 asrpk imm type 10 writes nothing", dut0.gr[22], 32'hCAFE0003);
         // B9 FP-14 by pair
         dut0.gr[4] = 32'h3FC00000; dut0.gr[5] = 32'h40100000; dut0.gr[9] = 32'h00010000;
         i0 = pk(0, 0, 0, rr(`FPU_FADD, 6'd8, 6'd4, 6'd5), 0, 0, 0, 0); cyc;

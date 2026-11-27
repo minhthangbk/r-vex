@@ -79,11 +79,11 @@ module tb_fpx_core;
         chk("FP-21 a reader of the pending high half is interlocked one cycle", dut.u_piu.fpstall, s0 + 1);
         chk("FP-21 the reader sees the high lane", dut.gr[42], 32'h3FC00000);
         dut.gr[1] = 32'h00008000; dut.gr[44] = 32'h11111111; dut.gr[45] = 32'h22222222; dut.gr[46] = 32'h33333333; dut.gr[47] = 32'h44444444; dut.gr[48] = 32'h55555555; dut.gr[49] = 32'h66666666;
-        i_rdata = pk(fx(2'b11, 3'd0, 6'd46, 6'd2, 6'd4), fx(2'b01, 3'd3, 6'd44, 6'd3, 6'd4), fx(2'b01, 3'd3, 6'd0, 6'd2, 6'd4), fx(2'b10, 3'd0, 6'd48, 6'd2, 6'd4), 32'd0, fx(2'b01, 3'd0, 6'd49, 6'd2, 6'd4), 32'd0, 32'd0); cyc; nop2;
+        i_rdata = pk(fx(2'b11, 3'd3, 6'd46, 6'd2, 6'd4), fx(2'b01, 3'd3, 6'd44, 6'd3, 6'd4), fx(2'b01, 3'd3, 6'd0, 6'd2, 6'd4), fx(2'b10, 3'd0, 6'd48, 6'd2, 6'd4), 32'd0, fx(2'b01, 3'd0, 6'd49, 6'd2, 6'd4), 32'd0, 32'd0); cyc; nop2;
         chk("FP-19 pair rD = 0 writes nothing (SP kept)", dut.gr[1], 32'h00008000);
         chk("FP-19 an odd pair field writes nothing (low)", dut.gr[44], 32'h11111111);
         chk("FP-19 an odd pair field writes nothing (high)", dut.gr[45], 32'h22222222);
-        chk("FP-19 imm type 11 sub-op 0 writes nothing", dut.gr[46], 32'h33333333);
+        chk("FP-19 imm type 11 sub-op 3 writes nothing (0..2: cmpy.md)", dut.gr[46], 32'h33333333);
         chk("FP-19 imm type 10 writes nothing (B2 dot8 later)", dut.gr[48], 32'h55555555);
         chk("FP-19 the family in slot 2 writes nothing", dut.gr[49], 32'h66666666);
         // Codex batch 3 F2 (r32): one row per FP-19 guard: odd rD (slot 4), odd rB (slot 6), the family in slots 0 / 1 / 3

@@ -78,6 +78,7 @@ rm -f fpu_vec.txt fpu_vec.n fma_vec.txt fma_vec.n
 run tb_fpu_core          "$CORE"                               tb_fpu_core.v
 run tb_fpu_pipe          "$CORE"                               tb_fpu_pipe.v   # r31 fpu.md FP-13 / FP-14: pipelined FPUs, interlock
 run tb_k3a               "$CORE"                               tb_k3a.v        # r33 stq.md SQS-01..08, asrpk.md AP-01..05
+run tb_k3b               "$CORE"                               tb_k3b.v        # r33 cmpy.md CX-01..05, pk16.md PK-01..04 / PK-06
 run tb_fpx_core          "$CORE"                               tb_fpx_core.v   # r32 fpu.md FP-17..FP-22: FMA, pair, cross-lane
 run tb_r27_fp_hold       "$CORE"                               tb_r27_fp_hold.v
 run tb_mem2             "$CORE"                               tb_mem2.v

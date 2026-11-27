@@ -145,9 +145,12 @@ module rvex_core #(
     endfunction
     // simd4.md SQ-01 / SQ-05 (r30): opcode 0x0F, imm type 00, both pair fields even; anything else writes nothing
     function is_sq; input [6:0] op; begin is_sq = SIMD4 && (op == `SQ_SIMD4); end endfunction
-    function sq_ok; input [6:0] op; input [1:0] imt; input [5:0] ra, rb; begin
+    // r33 K3b (cmpy.md CX-01, CX-05): imm type 11 sub-ops 0..2 are cmpy15 / cmpyc15 / cmpyr15 (scalar fields); 3 and 7
+    // write nothing; 4..6 are the FP family (fpx_ok)
+    function sq_ok; input [6:0] op; input [1:0] imt; input [5:0] ra, rb; input [2:0] sub; begin
         sq_ok = is_sq(op) && ((imt == `NO_IMM && !ra[0] && !rb[0]) ||
-                              (imt == 2'b10 && ra[1:0] == 2'b00 && rb[1:0] == 2'b00)); end   // r32 SD-02: dot8 quads
+                              (imt == 2'b10 && ra[1:0] == 2'b00 && rb[1:0] == 2'b00) ||   // r32 SD-02: dot8 quads
+                              (imt == 2'b11 && sub <= 3'd2)); end
     endfunction
     // r32 fpu.md FP-18..FP-22: the FP family of opcode 0x0F (imm type 01 / 11, sub-op syl[4:2]; fpx.v); defined sub-ops
     // only, pair forms with even rD / rA / rB; an undefined form writes nothing (FP-08)
@@ -223,23 +226,43 @@ module rvex_core #(
         asrpk_ok = op == `ALU_ASRPK && imt == `SHORT_IMM && !ra[0] && syl[10:7] == 4'd0; end endfunction
     function [31:0] asrpk_r; input [31:0] hi, lo; input [4:0] u; reg [31:0] h, l; begin
         h = $signed(hi) >>> u; l = $signed(lo) >>> u; asrpk_r = {h[15:0], l[15:0]}; end endfunction
+    // r33 K3b (pk16.md PK-01..06): opcode 0x42 imm type 00 is the packed-16 family, sub-op syl[4:2] (rD, rA, rB):
+    // 0 add2, 1 sub2 (per half mod 2^16), 2 hadd2, 3 hsub2 (((a +- b) >>s 1) per signed half, 17-bit exact), 4 packhh,
+    // 5 packll, 6 packhl, 7 packlh; imm types 10 / 11 of 0x42 write nothing
+    function [31:0] pk16_r; input [31:0] a, b; input [2:0] sub; reg signed [16:0] sh, sl; begin
+        case (sub)
+            3'd0: pk16_r = {a[31:16] + b[31:16], a[15:0] + b[15:0]};
+            3'd1: pk16_r = {a[31:16] - b[31:16], a[15:0] - b[15:0]};
+            3'd2, 3'd3: begin
+                sh = sub[0] ? $signed({a[31], a[31:16]}) - $signed({b[31], b[31:16]})
+                            : $signed({a[31], a[31:16]}) + $signed({b[31], b[31:16]});
+                sl = sub[0] ? $signed({a[15], a[15:0]}) - $signed({b[15], b[15:0]})
+                            : $signed({a[15], a[15:0]}) + $signed({b[15], b[15:0]});
+                pk16_r = {sh[16:1], sl[16:1]};
+            end
+            3'd4: pk16_r = {a[31:16], b[31:16]};
+            3'd5: pk16_r = {a[15:0], b[15:0]};
+            3'd6: pk16_r = {a[31:16], b[15:0]};
+            default: pk16_r = {a[15:0], b[31:16]};
+        endcase
+    end endfunction
     wire [31:0] gr_rp_0 = gr[{r1a0[5:1], 1'b1}], gr_rp_1 = gr[{r1a1[5:1], 1'b1}], gr_rp_2 = gr[{r1a2[5:1], 1'b1}],
                 gr_rp_3 = gr[{r1a3[5:1], 1'b1}], gr_rp_4 = gr[{r1a4[5:1], 1'b1}], gr_rp_5 = gr[{r1a5[5:1], 1'b1}],
                 gr_rp_6 = gr[{r1a6[5:1], 1'b1}], gr_rp_7 = gr[{r1a7[5:1], 1'b1}];
     wire ap0 = op0 == `ALU_ASRPK, ap1 = op1 == `ALU_ASRPK, ap2 = op2 == `ALU_ASRPK, ap3 = op3 == `ALU_ASRPK,
          ap4 = op4 == `ALU_ASRPK, ap5 = op5 == `ALU_ASRPK, ap6 = op6 == `ALU_ASRPK, ap7 = op7 == `ALU_ASRPK;
-    wire [31:0] alu0_r = ap0 ? asrpk_r(gr_r1_0, gr_rp_0, syl0[6:2]) : alu0_rx;
-    wire [31:0] alu1_r = ap1 ? asrpk_r(gr_r1_1, gr_rp_1, syl1[6:2]) : alu1_rx;
-    wire [31:0] alu2_r = ap2 ? asrpk_r(gr_r1_2, gr_rp_2, syl2[6:2]) : alu2_rx;
-    wire [31:0] alu3_r = ap3 ? asrpk_r(gr_r1_3, gr_rp_3, syl3[6:2]) : alu3_rx;
-    wire [31:0] alu4_r = ap4 ? asrpk_r(gr_r1_4, gr_rp_4, syl4[6:2]) : alu4_rx;
-    wire [31:0] alu5_r = ap5 ? asrpk_r(gr_r1_5, gr_rp_5, syl5[6:2]) : alu5_rx;
-    wire [31:0] alu6_r = ap6 ? asrpk_r(gr_r1_6, gr_rp_6, syl6[6:2]) : alu6_rx;
-    wire [31:0] alu7_r = ap7 ? asrpk_r(gr_r1_7, gr_rp_7, syl7[6:2]) : alu7_rx;
-    wire alu0_v = ap0 ? asrpk_ok(op0, imt0, r1a0, syl0) : alu0_vx, alu1_v = ap1 ? asrpk_ok(op1, imt1, r1a1, syl1) : alu1_vx,
-         alu2_v = ap2 ? asrpk_ok(op2, imt2, r1a2, syl2) : alu2_vx, alu3_v = ap3 ? asrpk_ok(op3, imt3, r1a3, syl3) : alu3_vx,
-         alu4_v = ap4 ? asrpk_ok(op4, imt4, r1a4, syl4) : alu4_vx, alu5_v = ap5 ? asrpk_ok(op5, imt5, r1a5, syl5) : alu5_vx,
-         alu6_v = ap6 ? asrpk_ok(op6, imt6, r1a6, syl6) : alu6_vx, alu7_v = ap7 ? asrpk_ok(op7, imt7, r1a7, syl7) : alu7_vx;
+    wire [31:0] alu0_r = !ap0 ? alu0_rx : imt0 == `NO_IMM ? pk16_r(gr_r1_0, gr_r2_0, syl0[4:2]) : asrpk_r(gr_r1_0, gr_rp_0, syl0[6:2]);
+    wire [31:0] alu1_r = !ap1 ? alu1_rx : imt1 == `NO_IMM ? pk16_r(gr_r1_1, gr_r2_1, syl1[4:2]) : asrpk_r(gr_r1_1, gr_rp_1, syl1[6:2]);
+    wire [31:0] alu2_r = !ap2 ? alu2_rx : imt2 == `NO_IMM ? pk16_r(gr_r1_2, gr_r2_2, syl2[4:2]) : asrpk_r(gr_r1_2, gr_rp_2, syl2[6:2]);
+    wire [31:0] alu3_r = !ap3 ? alu3_rx : imt3 == `NO_IMM ? pk16_r(gr_r1_3, gr_r2_3, syl3[4:2]) : asrpk_r(gr_r1_3, gr_rp_3, syl3[6:2]);
+    wire [31:0] alu4_r = !ap4 ? alu4_rx : imt4 == `NO_IMM ? pk16_r(gr_r1_4, gr_r2_4, syl4[4:2]) : asrpk_r(gr_r1_4, gr_rp_4, syl4[6:2]);
+    wire [31:0] alu5_r = !ap5 ? alu5_rx : imt5 == `NO_IMM ? pk16_r(gr_r1_5, gr_r2_5, syl5[4:2]) : asrpk_r(gr_r1_5, gr_rp_5, syl5[6:2]);
+    wire [31:0] alu6_r = !ap6 ? alu6_rx : imt6 == `NO_IMM ? pk16_r(gr_r1_6, gr_r2_6, syl6[4:2]) : asrpk_r(gr_r1_6, gr_rp_6, syl6[6:2]);
+    wire [31:0] alu7_r = !ap7 ? alu7_rx : imt7 == `NO_IMM ? pk16_r(gr_r1_7, gr_r2_7, syl7[4:2]) : asrpk_r(gr_r1_7, gr_rp_7, syl7[6:2]);
+    wire alu0_v = ap0 ? (asrpk_ok(op0, imt0, r1a0, syl0) || imt0 == `NO_IMM) : alu0_vx, alu1_v = ap1 ? (asrpk_ok(op1, imt1, r1a1, syl1) || imt1 == `NO_IMM) : alu1_vx,
+         alu2_v = ap2 ? (asrpk_ok(op2, imt2, r1a2, syl2) || imt2 == `NO_IMM) : alu2_vx, alu3_v = ap3 ? (asrpk_ok(op3, imt3, r1a3, syl3) || imt3 == `NO_IMM) : alu3_vx,
+         alu4_v = ap4 ? (asrpk_ok(op4, imt4, r1a4, syl4) || imt4 == `NO_IMM) : alu4_vx, alu5_v = ap5 ? (asrpk_ok(op5, imt5, r1a5, syl5) || imt5 == `NO_IMM) : alu5_vx,
+         alu6_v = ap6 ? (asrpk_ok(op6, imt6, r1a6, syl6) || imt6 == `NO_IMM) : alu6_vx, alu7_v = ap7 ? (asrpk_ok(op7, imt7, r1a7, syl7) || imt7 == `NO_IMM) : alu7_vx;
     alu u_alu0(.aluop(op0),.src1(gr_r1_0),.src2(a2_0),.cin(cin0),.result(alu0_rx),.cout(alu0_c),.out_valid(alu0_vx));
     alu u_alu1(.aluop(op1),.src1(gr_r1_1),.src2(a2_1),.cin(cin1),.result(alu1_rx),.cout(alu1_c),.out_valid(alu1_vx));
     alu u_alu2(.aluop(op2),.src1(gr_r1_2),.src2(a2_2),.cin(cin2),.result(alu2_rx),.cout(alu2_c),.out_valid(alu2_vx));
@@ -263,13 +286,13 @@ module rvex_core #(
     // simd4.md SQ-02..06 (r30): the pair partners GR[srcA + 1], GR[srcB + 1] and the accumulator GR[dst], all read
     // before the packet's writes
     wire [31:0] sq4_r, sq5_r, sq6_r, sq7_r;
-    simd4 u_sq4(.sub(syl4[4:2]),.q(imt4 == 2'b10),.a0(gr_r1_4),.a1(gr[{r1a4[5:1],1'b1}]),.b0(gr_r2_4),.b1(gr[{r2a4[5:1],1'b1}]),
+    simd4 u_sq4(.sub(syl4[4:2]),.q(imt4 == 2'b10),.cx(imt4 == 2'b11),.a0(gr_r1_4),.a1(gr[{r1a4[5:1],1'b1}]),.b0(gr_r2_4),.b1(gr[{r2a4[5:1],1'b1}]),
                  .a2(gr[{r1a4[5:2],2'b10}]),.a3(gr[{r1a4[5:2],2'b11}]),.b2(gr[{r2a4[5:2],2'b10}]),.b3(gr[{r2a4[5:2],2'b11}]),.acc(gr[dst4]),.result(sq4_r));
-    simd4 u_sq5(.sub(syl5[4:2]),.q(imt5 == 2'b10),.a0(gr_r1_5),.a1(gr[{r1a5[5:1],1'b1}]),.b0(gr_r2_5),.b1(gr[{r2a5[5:1],1'b1}]),
+    simd4 u_sq5(.sub(syl5[4:2]),.q(imt5 == 2'b10),.cx(imt5 == 2'b11),.a0(gr_r1_5),.a1(gr[{r1a5[5:1],1'b1}]),.b0(gr_r2_5),.b1(gr[{r2a5[5:1],1'b1}]),
                  .a2(gr[{r1a5[5:2],2'b10}]),.a3(gr[{r1a5[5:2],2'b11}]),.b2(gr[{r2a5[5:2],2'b10}]),.b3(gr[{r2a5[5:2],2'b11}]),.acc(gr[dst5]),.result(sq5_r));
-    simd4 u_sq6(.sub(syl6[4:2]),.q(imt6 == 2'b10),.a0(gr_r1_6),.a1(gr[{r1a6[5:1],1'b1}]),.b0(gr_r2_6),.b1(gr[{r2a6[5:1],1'b1}]),
+    simd4 u_sq6(.sub(syl6[4:2]),.q(imt6 == 2'b10),.cx(imt6 == 2'b11),.a0(gr_r1_6),.a1(gr[{r1a6[5:1],1'b1}]),.b0(gr_r2_6),.b1(gr[{r2a6[5:1],1'b1}]),
                  .a2(gr[{r1a6[5:2],2'b10}]),.a3(gr[{r1a6[5:2],2'b11}]),.b2(gr[{r2a6[5:2],2'b10}]),.b3(gr[{r2a6[5:2],2'b11}]),.acc(gr[dst6]),.result(sq6_r));
-    simd4 u_sq7(.sub(syl7[4:2]),.q(imt7 == 2'b10),.a0(gr_r1_7),.a1(gr[{r1a7[5:1],1'b1}]),.b0(gr_r2_7),.b1(gr[{r2a7[5:1],1'b1}]),
+    simd4 u_sq7(.sub(syl7[4:2]),.q(imt7 == 2'b10),.cx(imt7 == 2'b11),.a0(gr_r1_7),.a1(gr[{r1a7[5:1],1'b1}]),.b0(gr_r2_7),.b1(gr[{r2a7[5:1],1'b1}]),
                  .a2(gr[{r1a7[5:2],2'b10}]),.a3(gr[{r1a7[5:2],2'b11}]),.b2(gr[{r2a7[5:2],2'b10}]),.b3(gr[{r2a7[5:2],2'b11}]),.acc(gr[dst7]),.result(sq7_r));
     wire        fx4 = fpx_ok(op4, imt4, syl4[4:2], dst4, r1a4, r2a4), fx5 = fpx_ok(op5, imt5, syl5[4:2], dst5, r1a5, r2a5),
                 fx6 = fpx_ok(op6, imt6, syl6[4:2], dst6, r1a6, r2a6), fx7 = fpx_ok(op7, imt7, syl7[4:2], dst7, r1a7, r2a7);
@@ -563,10 +586,10 @@ module rvex_core #(
     wire        val1 = alu1_v;
     wire        val2 = slot2_is_mem ? 1'b0 : alu2_v;
     // r31 FP-13: an FPU op writes through its pending write (next edge), never at its own commit
-    wire        val4 = is_fpu(op4) ? 1'b0 : is_sq(op4) ? sq_ok(op4, imt4, r1a4, r2a4) : is_simd(op4) ? sm4_v : is_mul(op4) ? mul4_v : alu4_v;
-    wire        val5 = is_fpu(op5) ? 1'b0 : is_sq(op5) ? sq_ok(op5, imt5, r1a5, r2a5) : is_simd(op5) ? sm5_v : is_mul(op5) ? mul5_v : alu5_v;
-    wire        val6 = is_fpu(op6) ? 1'b0 : is_sq(op6) ? sq_ok(op6, imt6, r1a6, r2a6) : is_simd(op6) ? sm6_v : is_mul(op6) ? mul6_v : alu6_v;
-    wire        val7 = is_fpu(op7) ? 1'b0 : is_sq(op7) ? sq_ok(op7, imt7, r1a7, r2a7) : is_simd(op7) ? sm7_v : is_mul(op7) ? mul7_v : alu7_v;
+    wire        val4 = is_fpu(op4) ? 1'b0 : is_sq(op4) ? sq_ok(op4, imt4, r1a4, r2a4, syl4[4:2]) : is_simd(op4) ? sm4_v : is_mul(op4) ? mul4_v : alu4_v;
+    wire        val5 = is_fpu(op5) ? 1'b0 : is_sq(op5) ? sq_ok(op5, imt5, r1a5, r2a5, syl5[4:2]) : is_simd(op5) ? sm5_v : is_mul(op5) ? mul5_v : alu5_v;
+    wire        val6 = is_fpu(op6) ? 1'b0 : is_sq(op6) ? sq_ok(op6, imt6, r1a6, r2a6, syl6[4:2]) : is_simd(op6) ? sm6_v : is_mul(op6) ? mul6_v : alu6_v;
+    wire        val7 = is_fpu(op7) ? 1'b0 : is_sq(op7) ? sq_ok(op7, imt7, r1a7, r2a7, syl7[4:2]) : is_simd(op7) ? sm7_v : is_mul(op7) ? mul7_v : alu7_v;
     // r31 FP-17 (Codex batch 2 F6): a GR write of slot k at this packet's commit (non-FP: val is 0 for FP ops); a pending
     // FP write of a lower slot to the same GR is dropped, so the highest slot of the packet wins (IS8-03)
     wire        gw5 = dst5 != 6'd0 && op5 != `ALU_MTB && !bi5 && ((op5 != `OP_NOP && val5) || is_addcg_divs(op5));
@@ -611,7 +634,8 @@ module rvex_core #(
               (s[24:23] == `SHORT_IMM || is_brimm(s[31:25], s[24:23]))) ||
              (s[31:25] >= `MEM_LDW && s[31:25] <= `MEM_PFT);
         co = s[31:25] >= `CTRL_GOTO && s[31:25] <= `CTRL_RFI;
-        ap = s[31:25] == `ALU_ASRPK;   // r33 K3a AP-05: asrpk reads the pair rA, rA + 1 (every slot)
+        ap = s[31:25] == `ALU_ASRPK && s[24:23] == `SHORT_IMM;   // r33 K3a AP-05: asrpk reads the pair rA, rA + 1 (every slot);
+        // r33 K3b PK-01: imm type 00 (the packed-16 family) reads rA [16:11] and rB [10:5] exactly (the default term)
         fhit = od ? (s[22:19] == d[5:2] || s[16:11] == d || s[10:7] == d[5:2])
              : qd ? (s[22:17] == d || s[16:13] == d[5:2] || s[10:7] == d[5:2])
              : lq ? (s[22:18] == d[5:1] || s[16:11] == d || s[10:6] == d[5:1])
@@ -669,8 +693,8 @@ module rvex_core #(
               fx5 ? fpx_w(imt5, syl5[4:2]) : {2'b0, is_fpu(op5)}, fx4 ? fpx_w(imt4, syl4[4:2]) : {2'b0, is_fpu(op4)}}),
         // simd16.md SM-06: MUL16 and MULPKT (r28); simd4.md SQ-07 (r30): a 4-lane op is one MUL16 op, one with an odd
         // pair field or imm type != 00 is undefined (writes nothing) and counts as an ALU op like codes 12..15
-        .smv({is_simd(op7) || sq_ok(op7, imt7, r1a7, r2a7), is_simd(op6) || sq_ok(op6, imt6, r1a6, r2a6),
-              is_simd(op5) || sq_ok(op5, imt5, r1a5, r2a5), is_simd(op4) || sq_ok(op4, imt4, r1a4, r2a4)}),
+        .smv({is_simd(op7) || sq_ok(op7, imt7, r1a7, r2a7, syl7[4:2]), is_simd(op6) || sq_ok(op6, imt6, r1a6, r2a6, syl6[4:2]),
+              is_simd(op5) || sq_ok(op5, imt5, r1a5, r2a5, syl5[4:2]), is_simd(op4) || sq_ok(op4, imt4, r1a4, r2a4, syl4[4:2])}),
         .ld3((mem_acc && mem_is_load) || ldd3 || ldq3 || ldo3), .st3((mem_acc && mem_is_store) || stq3),   // LDD-07 / LQ-07 / LO-07: an ldd / ldq / ldo is one LD
         .ld2((mem2_acc && mem2_is_load) || ldd2 || ldq2 || ldo2), .st2((mem2_acc && mem2_is_store) || stq2),   // MEM2-05 (r28)
         // PIU-18: a test-and-set ldw on hw_sem (system only: EXT_DMEM) that found the lock taken
