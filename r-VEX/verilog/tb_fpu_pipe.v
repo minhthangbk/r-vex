@@ -364,6 +364,13 @@ module tb_fpu_pipe;
         i_rdata = pk(32'd0, 32'd0, 32'd0, 32'd0, 32'd0, {`MEM_LDW, `NO_IMM, 6'd21, 6'd8, 9'd0, 2'b0}, 32'd0, 32'd0); hold;
         i_rdata = 256'd0; repeat (2) cyc;
         chk("T22f ldw 0[r8] (base): held 1", dut.u_piu.fpstall, pc0 + 1);
+        // T22 g) (r33 K3a, pfuzz v13 seed 42): xor r20 = r4, r8 with imm type 11 (not a BRIMM compare: op2sel reads
+        // the register syl[10:5]) is held by a pending r8 (FP-M71)
+        i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd8, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
+        pc0 = dut.u_piu.fpstall;
+        i_rdata = pk(32'd0, 32'd0, 32'd0, {`ALU_XOR, 2'b11, 6'd20, 6'd4, 6'd8, 5'b0}, 32'd0, 32'd0, 32'd0, 32'd0); hold;
+        i_rdata = 256'd0; repeat (2) cyc;
+        chk("T22g xor imt 11 reading r8: held 1", dut.u_piu.fpstall, pc0 + 1);
         // T14 FP-13 an FP op right before STOP still writes its result
         i_rdata = pk(32'd0, 32'd0, 32'd0, rr(`FPU_FADD, 6'd48, 6'd4, 6'd5), 32'd0, 32'd0, 32'd0, 32'd0); cyc;
         i_rdata = {224'd0, `OP_STOP, 25'd0};

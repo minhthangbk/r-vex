@@ -39,6 +39,7 @@
 
 // ---- ALU opcodes ----
 `define ALU_ADD     7'b1000001
+`define ALU_ASRPK   7'b1000010   // r33 K3a asrpk.md AP-01: two arithmetic shifts of a GR pair, packed to 16-bit halves
 `define ALU_AND     7'b1000011
 `define ALU_ANDC    7'b1000100
 `define ALU_MAX     7'b1000101
@@ -130,6 +131,7 @@
 `define MEM_LDD     7'b0011010   // r29 ldd.md LDD-01: two words into two GRs (E2)
 `define MEM_LDQ     7'b0011011   // r30 ldq.md LQ-01: four words into two GR pairs (P2)
 `define MEM_LDO     7'b0011101   // r32 ldo.md LO-01: eight words into two GR quads (256 bits)
+`define MEM_STQ     7'b0011110   // r33 K3a stq.md SQS-01: four words from two GR pairs (128 bits, the ldq P2 template)
 
 // ---- CTRL opcodes ----
 `define CTRL_GOTO   7'b0100001

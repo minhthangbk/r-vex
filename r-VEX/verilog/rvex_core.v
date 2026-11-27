@@ -212,17 +212,42 @@ module rvex_core #(
 
     // ---- functional units ----
     // r29 (issue8.md IS8-01): an ALU in every slot; MUL / SIMD16 in slots 4-7; FPU in slots 4-5
-    wire [31:0] alu0_r,alu1_r,alu2_r,alu3_r,alu4_r,alu5_r,alu6_r,alu7_r;
+    wire [31:0] alu0_rx,alu1_rx,alu2_rx,alu3_rx,alu4_rx,alu5_rx,alu6_rx,alu7_rx;
     wire        alu0_c,alu1_c,alu2_c,alu3_c,alu4_c,alu5_c,alu6_c,alu7_c;
-    wire        alu0_v,alu1_v,alu2_v,alu3_v,alu4_v,alu5_v,alu6_v,alu7_v;
-    alu u_alu0(.aluop(op0),.src1(gr_r1_0),.src2(a2_0),.cin(cin0),.result(alu0_r),.cout(alu0_c),.out_valid(alu0_v));
-    alu u_alu1(.aluop(op1),.src1(gr_r1_1),.src2(a2_1),.cin(cin1),.result(alu1_r),.cout(alu1_c),.out_valid(alu1_v));
-    alu u_alu2(.aluop(op2),.src1(gr_r1_2),.src2(a2_2),.cin(cin2),.result(alu2_r),.cout(alu2_c),.out_valid(alu2_v));
-    alu u_alu3(.aluop(op3),.src1(gr_r1_3),.src2(a2_3),.cin(cin3),.result(alu3_r),.cout(alu3_c),.out_valid(alu3_v));
-    alu u_alu4(.aluop(op4),.src1(gr_r1_4),.src2(a2_4),.cin(cin4),.result(alu4_r),.cout(alu4_c),.out_valid(alu4_v));
-    alu u_alu5(.aluop(op5),.src1(gr_r1_5),.src2(a2_5),.cin(cin5),.result(alu5_r),.cout(alu5_c),.out_valid(alu5_v));
-    alu u_alu6(.aluop(op6),.src1(gr_r1_6),.src2(a2_6),.cin(cin6),.result(alu6_r),.cout(alu6_c),.out_valid(alu6_v));
-    alu u_alu7(.aluop(op7),.src1(gr_r1_7),.src2(a2_7),.cin(cin7),.result(alu7_r),.cout(alu7_c),.out_valid(alu7_v));
+    wire        alu0_vx,alu1_vx,alu2_vx,alu3_vx,alu4_vx,alu5_vx,alu6_vx,alu7_vx;
+    // r33 K3a (asrpk.md AP-01..04): asrpk rD = rA, u5 (imm type 01; rA even: the pair rA, rA + 1; syl[10:9] = 00, mode
+    // syl[8:7] = 00 truncate, u5 syl[6:2]): rD = { trunc16(GR[rA] >>s u5), trunc16(GR[rA + 1] >>s u5) } (GR[rA] in the
+    // high half: the big-endian int16 order); an odd rA, another imm type or a nonzero syl[10:7] (the reserved modes)
+    // writes nothing. ALU in every slot, latency 1; computed here because the ALU unit reads one register
+    function asrpk_ok; input [6:0] op; input [1:0] imt; input [5:0] ra; input [31:0] syl; begin
+        asrpk_ok = op == `ALU_ASRPK && imt == `SHORT_IMM && !ra[0] && syl[10:7] == 4'd0; end endfunction
+    function [31:0] asrpk_r; input [31:0] hi, lo; input [4:0] u; reg [31:0] h, l; begin
+        h = $signed(hi) >>> u; l = $signed(lo) >>> u; asrpk_r = {h[15:0], l[15:0]}; end endfunction
+    wire [31:0] gr_rp_0 = gr[{r1a0[5:1], 1'b1}], gr_rp_1 = gr[{r1a1[5:1], 1'b1}], gr_rp_2 = gr[{r1a2[5:1], 1'b1}],
+                gr_rp_3 = gr[{r1a3[5:1], 1'b1}], gr_rp_4 = gr[{r1a4[5:1], 1'b1}], gr_rp_5 = gr[{r1a5[5:1], 1'b1}],
+                gr_rp_6 = gr[{r1a6[5:1], 1'b1}], gr_rp_7 = gr[{r1a7[5:1], 1'b1}];
+    wire ap0 = op0 == `ALU_ASRPK, ap1 = op1 == `ALU_ASRPK, ap2 = op2 == `ALU_ASRPK, ap3 = op3 == `ALU_ASRPK,
+         ap4 = op4 == `ALU_ASRPK, ap5 = op5 == `ALU_ASRPK, ap6 = op6 == `ALU_ASRPK, ap7 = op7 == `ALU_ASRPK;
+    wire [31:0] alu0_r = ap0 ? asrpk_r(gr_r1_0, gr_rp_0, syl0[6:2]) : alu0_rx;
+    wire [31:0] alu1_r = ap1 ? asrpk_r(gr_r1_1, gr_rp_1, syl1[6:2]) : alu1_rx;
+    wire [31:0] alu2_r = ap2 ? asrpk_r(gr_r1_2, gr_rp_2, syl2[6:2]) : alu2_rx;
+    wire [31:0] alu3_r = ap3 ? asrpk_r(gr_r1_3, gr_rp_3, syl3[6:2]) : alu3_rx;
+    wire [31:0] alu4_r = ap4 ? asrpk_r(gr_r1_4, gr_rp_4, syl4[6:2]) : alu4_rx;
+    wire [31:0] alu5_r = ap5 ? asrpk_r(gr_r1_5, gr_rp_5, syl5[6:2]) : alu5_rx;
+    wire [31:0] alu6_r = ap6 ? asrpk_r(gr_r1_6, gr_rp_6, syl6[6:2]) : alu6_rx;
+    wire [31:0] alu7_r = ap7 ? asrpk_r(gr_r1_7, gr_rp_7, syl7[6:2]) : alu7_rx;
+    wire alu0_v = ap0 ? asrpk_ok(op0, imt0, r1a0, syl0) : alu0_vx, alu1_v = ap1 ? asrpk_ok(op1, imt1, r1a1, syl1) : alu1_vx,
+         alu2_v = ap2 ? asrpk_ok(op2, imt2, r1a2, syl2) : alu2_vx, alu3_v = ap3 ? asrpk_ok(op3, imt3, r1a3, syl3) : alu3_vx,
+         alu4_v = ap4 ? asrpk_ok(op4, imt4, r1a4, syl4) : alu4_vx, alu5_v = ap5 ? asrpk_ok(op5, imt5, r1a5, syl5) : alu5_vx,
+         alu6_v = ap6 ? asrpk_ok(op6, imt6, r1a6, syl6) : alu6_vx, alu7_v = ap7 ? asrpk_ok(op7, imt7, r1a7, syl7) : alu7_vx;
+    alu u_alu0(.aluop(op0),.src1(gr_r1_0),.src2(a2_0),.cin(cin0),.result(alu0_rx),.cout(alu0_c),.out_valid(alu0_vx));
+    alu u_alu1(.aluop(op1),.src1(gr_r1_1),.src2(a2_1),.cin(cin1),.result(alu1_rx),.cout(alu1_c),.out_valid(alu1_vx));
+    alu u_alu2(.aluop(op2),.src1(gr_r1_2),.src2(a2_2),.cin(cin2),.result(alu2_rx),.cout(alu2_c),.out_valid(alu2_vx));
+    alu u_alu3(.aluop(op3),.src1(gr_r1_3),.src2(a2_3),.cin(cin3),.result(alu3_rx),.cout(alu3_c),.out_valid(alu3_vx));
+    alu u_alu4(.aluop(op4),.src1(gr_r1_4),.src2(a2_4),.cin(cin4),.result(alu4_rx),.cout(alu4_c),.out_valid(alu4_vx));
+    alu u_alu5(.aluop(op5),.src1(gr_r1_5),.src2(a2_5),.cin(cin5),.result(alu5_rx),.cout(alu5_c),.out_valid(alu5_vx));
+    alu u_alu6(.aluop(op6),.src1(gr_r1_6),.src2(a2_6),.cin(cin6),.result(alu6_rx),.cout(alu6_c),.out_valid(alu6_vx));
+    alu u_alu7(.aluop(op7),.src1(gr_r1_7),.src2(a2_7),.cin(cin7),.result(alu7_rx),.cout(alu7_c),.out_valid(alu7_vx));
 
     wire [31:0] mul4_r, mul5_r, mul6_r, mul7_r; wire mul4_v, mul5_v, mul6_v, mul7_v, mul4_o, mul5_o, mul6_o, mul7_o;
     mul u_mul4(.mulop(op4),.src1(gr_r1_4),.src2(a2_4),.result(mul4_r),.overflow(mul4_o),.out_valid(mul4_v));
@@ -331,6 +356,18 @@ module rvex_core #(
     wire [5:0]  oa2 = {syl2[22:19], 2'b00}, ob2 = {syl2[10:7], 2'b00};
     wire [5:0]  qa3 = {syl3[22:18], 1'b0}, qb3 = {syl3[10:6], 1'b0};
     wire [5:0]  qa2 = {syl2[22:18], 1'b0}, qb2 = {syl2[10:6], 1'b0};
+    // ---- 128-bit store (r33 K3a, reviews/contracts/stq.md): stq in slot 2 / 3, the ldq P2 template ----
+    // data pair A = 2 x syl[22:18] (words 0, 1), base syl[16:11], data pair B = 2 x syl[10:6] (words 2, 3), the ldq
+    // offset (SQS-01); M[ea + 4k] = A0, A1, B0, B1 when ea is word aligned and no word is in the I/O page, else nothing
+    // is written (MISALIGN counts a misaligned one, SQS-03 / SQS-04); the only store of its packet (s2hex, SQS-05)
+    wire        stq3     = (op3 == `MEM_STQ);
+    wire        stq2     = (op2 == `MEM_STQ);
+    wire        stq_ok3  = stq3 && !ldq_io3 && !ldq_mis3;
+    wire        stq_ok2  = stq2 && !ldq_io2 && !ldq_mis2;
+    function [31:0] stqw; input [1:0] w; input [31:0] a0, a1, b0, b1; begin
+        stqw = w == 2'd0 ? a0 : w == 2'd1 ? a1 : w == 2'd2 ? b0 : b1; end endfunction
+    wire [31:0] sq3a0 = gr[qa3], sq3a1 = gr[qa3 | 6'd1], sq3b0 = gr[qb3], sq3b1 = gr[qb3 | 6'd1];
+    wire [31:0] sq2a0 = gr[qa2], sq2a1 = gr[qa2 | 6'd1], sq2b0 = gr[qb2], sq2b1 = gr[qb2 | 6'd1];
 
     // ---- memory unit (slot 3) ----
     wire [31:0] mem_ea        = gr_r1_3 + {23'b0, syl3[10:2]};
@@ -339,7 +376,7 @@ module rvex_core #(
     wire [1:0] dmem_pos       = mem_ea[1:0];
     // PIU window = 0xFE00..0xFEFF exactly (piu.md): bits [DMEM_AW-1:8] == 0..0FE, zero-extended
     // (R21-2: [15:8] alone also mapped 0x1FE00 to the PIU when DMEM_AW = 17)
-    wire        piu_hit       = PIU && (op3[6:4] == 3'b001) && !ldd3 && !ldq3 && !ldo3 && mem_ea[DMEM_AW-1:8] == 8'hFE;
+    wire        piu_hit       = PIU && (op3[6:4] == 3'b001) && !ldd3 && !ldq3 && !ldo3 && !stq3 && mem_ea[DMEM_AW-1:8] == 8'hFE;
     wire [31:0] piu_rdata;
     wire [31:0] dmem_word     = piu_hit ? piu_rdata : EXT_DMEM ? ext_word3 : dmem[dmem_word_addr];
     wire [31:0] dmem_word2, dmem_word3;   // r28 (mem2.md): the words the two memory units see
@@ -353,7 +390,7 @@ module rvex_core #(
     wire [DMEM_AW-1:0] dmem_byte_addr2 = mem_ea2[DMEM_AW-1:0];
     wire [DMEM_AW-3:0] dmem_word_addr2 = dmem_byte_addr2[DMEM_AW-1:2];
     wire [1:0] dmem_pos2      = mem_ea2[1:0];
-    wire        piu_hit2      = PIU && (op2[6:4] == 3'b001) && !ldd2 && !ldq2 && !ldo2 && mem_ea2[DMEM_AW-1:8] == 8'hFE;
+    wire        piu_hit2      = PIU && (op2[6:4] == 3'b001) && !ldd2 && !ldq2 && !ldo2 && !stq2 && mem_ea2[DMEM_AW-1:8] == 8'hFE;
     wire [31:0] piu_rdata2;
     wire [31:0] mem_load2, mem_store2; wire mem2_is_load, mem2_is_store, mem2_v, mem2_misal;
     mem_unit u_mem2(.opcode(op2),.mem_val(dmem_word2),.reg_val(gr_r2_2),.pos(dmem_pos2),
@@ -374,15 +411,16 @@ module rvex_core #(
     // first when slot 2 stores. seq_k = the accesses completed (their words kept in sv0..sv6); a packet without ldq
     // runs the r29 sequence cycle for cycle (the same indices). r32 (ldo.md LO-06): an ldo is eight (words 0..7), so a
     // packet has up to 16 (seq_k 4 bits, nacc 5 bits, sv0..sv14)
-    wire x2a = EXT_DMEM && ((mem2_acc && !piu_hit2) || ldd_ok2 || ldq_ok2 || ldo_ok2);
-    wire x3a = EXT_DMEM && ((mem_acc3_x && !piu_hit) || ldd_ok3 || ldq_ok3 || ldo_ok3);
-    wire [4:0] n2 = !x2a ? 5'd0 : ldo_ok2 ? 5'd8 : ldq_ok2 ? 5'd4 : ldd_ok2 ? 5'd2 : 5'd1;
-    wire [4:0] n3 = !x3a ? 5'd0 : ldo_ok3 ? 5'd8 : ldq_ok3 ? 5'd4 : ldd_ok3 ? 5'd2 : 5'd1;
+    wire x2a = EXT_DMEM && ((mem2_acc && !piu_hit2) || ldd_ok2 || ldq_ok2 || ldo_ok2 || stq_ok2);
+    wire x3a = EXT_DMEM && ((mem_acc3_x && !piu_hit) || ldd_ok3 || ldq_ok3 || ldo_ok3 || stq_ok3);
+    // SQS-06: an stq is four write accesses, words 0..3 (the ldq order)
+    wire [4:0] n2 = !x2a ? 5'd0 : ldo_ok2 ? 5'd8 : (ldq_ok2 || stq_ok2) ? 5'd4 : ldd_ok2 ? 5'd2 : 5'd1;
+    wire [4:0] n3 = !x3a ? 5'd0 : ldo_ok3 ? 5'd8 : (ldq_ok3 || stq_ok3) ? 5'd4 : ldd_ok3 ? 5'd2 : 5'd1;
     wire x2b = n2 >= 5'd2;
     wire x3b = n3 >= 5'd2;
     wire ext2 = x2a;
     wire ext3 = x3a;
-    wire first3 = mem2_is_store && (mem_is_load || ldd3 || ldq3 || ldo3);  // the slot-3 load (ldd, ldq, ldo) goes first
+    wire first3 = (mem2_is_store || stq2) && (mem_is_load || ldd3 || ldq3 || ldo3);  // the slot-3 load (ldd, ldq, ldo) goes first (SQS-05: before a slot-2 stq too)
     wire [4:0] nacc = n2 + n3;                            // external accesses of the packet
     reg  [3:0] seq_k;
     wire seq_ph = (seq_k != 4'd0);                        // r28 name (tb_mem2): the first access completed
@@ -445,8 +483,8 @@ module rvex_core #(
     wire [31:0] ldo2_w5 = EXT_DMEM ? accw(i2a + 5'd5, k0, k1, dual_try, d_rdata, d2_rdata, svv) : dmem[ldo_wa2 + 3'd5];
     wire [31:0] ldo2_w6 = EXT_DMEM ? accw(i2a + 5'd6, k0, k1, dual_try, d_rdata, d2_rdata, svv) : dmem[ldo_wa2 + 3'd6];
     wire [31:0] ldo2_w7 = EXT_DMEM ? accw(i2a + 5'd7, k0, k1, dual_try, d_rdata, d2_rdata, svv) : dmem[ldo_wa2 + 3'd7];
-    wire [31:0] acc_a2 = ldo2 ? ldo_ea2 : ldq2 ? ldq_ea2 : ldd2 ? ldd_ea2 : mem_ea2;   // the address of each slot's access (word 0)
-    wire [31:0] acc_a3 = ldo3 ? ldo_ea3 : ldq3 ? ldq_ea3 : ldd3 ? ldd_ea3 : mem_ea;
+    wire [31:0] acc_a2 = ldo2 ? ldo_ea2 : (ldq2 || stq2) ? ldq_ea2 : ldd2 ? ldd_ea2 : mem_ea2;   // the address of each slot's access (word 0)
+    wire [31:0] acc_a3 = ldo3 ? ldo_ea3 : (ldq3 || stq3) ? ldq_ea3 : ldd3 ? ldd_ea3 : mem_ea;
     wire [31:0] base_word2 = piu_hit2 ? piu_rdata2 : EXT_DMEM ? ext_word2 : dmem[dmem_word_addr2];
     assign dmem_word2 = base_word2;
     // bare (or the PIU window) only: a slot-3 store merges into slot 2's stored word; in EXT mode the port already returns it
@@ -554,27 +592,32 @@ module rvex_core #(
     // FP-19: the defined forms of the FP family (imm type 01 sub-ops 0..7, imm type 11 sub-ops 4..6)
     function fpx_def; input [1:0] imt; input [2:0] sub; begin
         fpx_def = imt == 2'b01 || (imt == 2'b11 && sub >= 3'd4 && sub <= 3'd6); end endfunction
-    function fhit; input [5:0] d; input [31:0] s; input pair; reg lq, sq, fp, qd, od, im, co; begin
+    function fhit; input [5:0] d; input [31:0] s; input pair; reg lq, sq, fp, qd, od, im, co, ap; begin
         // Codex R59-02 / R60-01 (FP-14): every field matches by its own width: a pair field by pair, a quad field by quad, a
         // scalar field exactly (the rD of dot4 / dot8 / scalar fmadd, the base of ldq / ldo); an undefined 0x0F form exactly
-        lq = pair && s[31:25] == `MEM_LDQ;                            // LQ-01: pairs [22:18] / [10:6], base [16:11]
+        lq = pair && (s[31:25] == `MEM_LDQ || s[31:25] == `MEM_STQ);   // LQ-01 / SQS-01: pairs [22:18] / [10:6], base [16:11]
         sq = pair && s[31:25] == `SQ_SIMD4 && s[24:23] == 2'b00;      // SQ-01: rD [22:17], pairs [16:12] / [10:6]
         fp = pair && s[31:25] == `SQ_SIMD4 && fpx_def(s[24:23], s[4:2]) && fpx_pair(s[24:23], s[4:2]);   // FP-20: 3 pairs
         // r32 SD-05: a dot8 (0x0F imm type 10) writes the scalar rD [22:17], reads the quads [16:13] / [10:7]
         qd = pair && s[31:25] == `SQ_SIMD4 && s[24:23] == 2'b10;
         od = pair && s[31:25] == `MEM_LDO;        // r32 LO-05: an ldo writes the quads [22:19] / [10:7], reads base [16:11]
         // r33 K2 (BUG-436): an immediate or offset field names no register: the ALU / MUL / slct short-immediate and BRIMM
-        // forms (imm type 01 / 11, immediate syl[10:2]; not 0x0F, whose imm type selects the op), the plain loads, stores
+        // forms (imm type 01, and 11 of a BRIMM compare; immediate syl[10:2]; not 0x0F, whose imm type selects the op), the plain loads, stores
         // and pft (offset syl[10:2]) compare rD / rA only; the control ops goto .. rfi (offset syl[16:5]) rD only (the
         // implicit SP / LR reads of a slot-0 control op are the c0 term of fdep)
-        im = ((s[31] || s[31:29] == 3'b011 || (s[31:28] == 4'b0000 && s[31:25] != `SQ_SIMD4)) && s[24:23] != 2'b00) ||
+        // (imm type 11 is an immediate only for a BRIMM compare: op2sel gives every other imm type 11 op its register,
+        // r33 K3a pfuzz v13 seed 42: xor /*imt=3*/ of a pending fadd result)
+        im = ((s[31] || s[31:29] == 3'b011 || (s[31:28] == 4'b0000 && s[31:25] != `SQ_SIMD4)) &&
+              (s[24:23] == `SHORT_IMM || is_brimm(s[31:25], s[24:23]))) ||
              (s[31:25] >= `MEM_LDW && s[31:25] <= `MEM_PFT);
         co = s[31:25] >= `CTRL_GOTO && s[31:25] <= `CTRL_RFI;
+        ap = s[31:25] == `ALU_ASRPK;   // r33 K3a AP-05: asrpk reads the pair rA, rA + 1 (every slot)
         fhit = od ? (s[22:19] == d[5:2] || s[16:11] == d || s[10:7] == d[5:2])
              : qd ? (s[22:17] == d || s[16:13] == d[5:2] || s[10:7] == d[5:2])
              : lq ? (s[22:18] == d[5:1] || s[16:11] == d || s[10:6] == d[5:1])
              : sq ? (s[22:17] == d || s[16:12] == d[5:1] || s[10:6] == d[5:1])
              : fp ? (s[22:18] == d[5:1] || s[16:12] == d[5:1] || s[10:6] == d[5:1])
+             : ap ? (s[22:17] == d || s[16:12] == d[5:1])
              : co ? (s[22:17] == d)
              : im ? (s[22:17] == d || s[16:11] == d)
                   : (s[22:17] == d || s[16:11] == d || s[10:5] == d); end endfunction
@@ -592,16 +635,18 @@ module rvex_core #(
     wire issue   = running && !done && stall_cnt == 0 && !fstall && !slot0_is_stop && !fp_wait;
     wire mem_acc = mem3_acc;
     assign d_req   = issue && (k0 < nacc);
-    assign d_we    = cur3 ? mem_is_store : mem2_is_store;
+    assign d_we    = cur3 ? (mem_is_store || stq3) : (mem2_is_store || stq2);
     assign d_addr  = {(cur3 ? acc_a3[31:2] : acc_a2[31:2]) + {27'b0, cur_w}, 2'b00};
-    assign d_wdata = cur3 ? mem_store : mem_store2;
-    assign d_word  = cur3 ? ((op3 == `MEM_LDW) || (op3 == `MEM_STW)) : ((op2 == `MEM_LDW) || (op2 == `MEM_STW));
+    assign d_wdata = cur3 ? (stq3 ? stqw(cur_w[1:0], sq3a0, sq3a1, sq3b0, sq3b1) : mem_store)
+                          : (stq2 ? stqw(cur_w[1:0], sq2a0, sq2a1, sq2b0, sq2b1) : mem_store2);
+    assign d_word  = cur3 ? ((op3 == `MEM_LDW) || (op3 == `MEM_STW) || stq3) : ((op2 == `MEM_LDW) || (op2 == `MEM_STW) || stq2);
     wire   dstall  = d_req && !d_ready;
     // MEM2-04 / MEM2-05: the first of two external accesses completed: hold the packet one cycle (MEMSEQ)
     assign d2_req   = issue && dual_try;
-    assign d2_we    = p2_is3 ? mem_is_store : mem2_is_store;
+    assign d2_we    = p2_is3 ? (mem_is_store || stq3) : (mem2_is_store || stq2);
     assign d2_addr  = {(p2_is3 ? acc_a3[31:2] : acc_a2[31:2]) + {27'b0, p2_w}, 2'b00};
-    assign d2_wdata = p2_is3 ? mem_store : mem_store2;
+    assign d2_wdata = p2_is3 ? (stq3 ? stqw(p2_w[1:0], sq3a0, sq3a1, sq3b0, sq3b1) : mem_store)
+                             : (stq2 ? stqw(p2_w[1:0], sq2a0, sq2a1, sq2b0, sq2b1) : mem_store2);
     wire   dual_ok = dual_try && d2_hit;
     wire [4:0] seq_step = dual_ok ? 5'd2 : 5'd1;
     wire   memseq  = d_req && d_ready && (k0 + seq_step < nacc);
@@ -626,15 +671,15 @@ module rvex_core #(
         // pair field or imm type != 00 is undefined (writes nothing) and counts as an ALU op like codes 12..15
         .smv({is_simd(op7) || sq_ok(op7, imt7, r1a7, r2a7), is_simd(op6) || sq_ok(op6, imt6, r1a6, r2a6),
               is_simd(op5) || sq_ok(op5, imt5, r1a5, r2a5), is_simd(op4) || sq_ok(op4, imt4, r1a4, r2a4)}),
-        .ld3((mem_acc && mem_is_load) || ldd3 || ldq3 || ldo3), .st3(mem_acc && mem_is_store),   // LDD-07 / LQ-07 / LO-07: an ldd / ldq / ldo is one LD
-        .ld2((mem2_acc && mem2_is_load) || ldd2 || ldq2 || ldo2), .st2(mem2_acc && mem2_is_store),   // MEM2-05 (r28)
+        .ld3((mem_acc && mem_is_load) || ldd3 || ldq3 || ldo3), .st3((mem_acc && mem_is_store) || stq3),   // LDD-07 / LQ-07 / LO-07: an ldd / ldq / ldo is one LD
+        .ld2((mem2_acc && mem2_is_load) || ldd2 || ldq2 || ldo2), .st2((mem2_acc && mem2_is_store) || stq2),   // MEM2-05 (r28)
         // PIU-18: a test-and-set ldw on hw_sem (system only: EXT_DMEM) that found the lock taken
         // window decoded like rvex_system (d_addr[AW-1:8] all ones; Codex R20 C-1: [15:8] was wrong for AW != 16)
         .semfail3(EXT_DMEM && op3 == `MEM_LDW && &mem_ea[DMEM_AW-1:8] && dmem_word3[0]),
         .semfail2(EXT_DMEM && op2 == `MEM_LDW && &mem_ea2[DMEM_AW-1:8] && dmem_word2[0]),
         // PIU-19 (misalign.md MA-03, r21 BUG-182): a committed slot-3 access that is not naturally aligned
-        .misal3((mem_acc && mem_misal) || (ldd3 && !ldd_io3 && ldd_mis3) || (ldq3 && !ldq_io3 && ldq_mis3) || (ldo3 && !ldo_io3 && ldo_mis3)),   // LDD-03 / LQ-03 / LO-03
-        .misal2((mem2_acc && mem2_misal) || (ldd2 && !ldd_io2 && ldd_mis2) || (ldq2 && !ldq_io2 && ldq_mis2) || (ldo2 && !ldo_io2 && ldo_mis2)),
+        .misal3((mem_acc && mem_misal) || (ldd3 && !ldd_io3 && ldd_mis3) || (ldq3 && !ldq_io3 && ldq_mis3) || (ldo3 && !ldo_io3 && ldo_mis3) || (stq3 && !ldq_io3 && ldq_mis3)),   // LDD-03 / LQ-03 / LO-03 / SQS-03
+        .misal2((mem2_acc && mem2_misal) || (ldd2 && !ldd_io2 && ldd_mis2) || (ldq2 && !ldq_io2 && ldq_mis2) || (ldo2 && !ldo_io2 && ldo_mis2) || (stq2 && !ldq_io2 && ldq_mis2)),
         .addr(mem_ea[7:2]), .rdata(piu_rdata),
         .we(commit && piu_hit && mem_is_store), .wdata(mem_store),
         .addr2(mem_ea2[7:2]), .rdata2(piu_rdata2), .we2(commit && piu_hit2 && mem2_is_store), .wdata2(mem_store2));
@@ -726,6 +771,11 @@ module rvex_core #(
                             if (!ldq_io2) gr[qa2 | 6'd1] <= ldq_mis2 ? 32'd0 : ldq2_w1;
                             if (!ldq_io2 && qb2 != 6'd0) gr[qb2] <= ldq_mis2 ? 32'd0 : ldq2_w2;
                             if (!ldq_io2) gr[qb2 | 6'd1] <= ldq_mis2 ? 32'd0 : ldq2_w3;
+                        end else if (stq2) begin            // stq.md SQS-02 (bare; EXT: the four write accesses)
+                            if (stq_ok2 && !EXT_DMEM) begin
+                                dmem[ldq_wa2] <= sq2a0; dmem[ldq_wa2 + 2'd1] <= sq2a1;
+                                dmem[ldq_wa2 + 2'd2] <= sq2b0; dmem[ldq_wa2 + 2'd3] <= sq2b1;
+                            end
                         end else if (mem2_is_store && !EXT_DMEM && !piu_hit2) dmem[dmem_word_addr2] <= mem_store2;
                         else if (mem2_is_load && dst2 != 6'd0) gr[dst2] <= mem_load2;
                     end else if (op2 == `ALU_MTB) br[dbr2] <= alu2_c;
@@ -754,6 +804,11 @@ module rvex_core #(
                             if (!ldq_io3) gr[qa3 | 6'd1] <= ldq_mis3 ? 32'd0 : ldq3_w1;
                             if (!ldq_io3 && qb3 != 6'd0) gr[qb3] <= ldq_mis3 ? 32'd0 : ldq3_w2;
                             if (!ldq_io3) gr[qb3 | 6'd1] <= ldq_mis3 ? 32'd0 : ldq3_w3;
+                        end else if (stq3) begin            // stq.md SQS-02
+                            if (stq_ok3 && !EXT_DMEM) begin
+                                dmem[ldq_wa3] <= sq3a0; dmem[ldq_wa3 + 2'd1] <= sq3a1;
+                                dmem[ldq_wa3 + 2'd2] <= sq3b0; dmem[ldq_wa3 + 2'd3] <= sq3b1;
+                            end
                         end else if (mem_is_store && !EXT_DMEM && !piu_hit) dmem[dmem_word_addr] <= mem_store;
                         else if (mem_is_load && dst3 != 6'd0) gr[dst3] <= mem_load;
                         // PFT / SYL_FOLLOW -> no writeback
