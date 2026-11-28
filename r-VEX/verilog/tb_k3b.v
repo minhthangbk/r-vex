@@ -40,7 +40,9 @@ module tb_k3b;
     task cyc; begin @(posedge clk); #1; end endtask
     reg [11:0] pcw;
     task hold0; integer w; begin pcw = ia0; w = 0;
-        while (ia0 == pcw && w < 12) begin cyc; w = w + 1; end end endtask
+        while (ia0 == pcw && w < 12) begin cyc; w = w + 1; end
+        // Codex R62-04 class (RR-11): a packet that never commits is a TIMEOUT, not a later value failure
+        if (ia0 == pcw) begin fail = fail + 1; $display("TIMEOUT tb_k3b: the packet at %0d never committed (hold0)", pcw); end end endtask
     task mark; begin for (k = 20; k < 32; k = k + 1) dut0.gr[k] = 32'hCAFE0000 + k; end endtask
 
     initial begin

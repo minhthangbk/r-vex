@@ -57,10 +57,14 @@ module tb_k3a;
     task cyc; begin @(posedge clk); #1; end endtask
     reg [11:0] pcw;
     task hold0; integer w; begin pcw = ia0; w = 0;
-        while (ia0 == pcw && w < 12) begin cyc; w = w + 1; end end endtask
+        while (ia0 == pcw && w < 12) begin cyc; w = w + 1; end
+        // Codex R62-04 class (RR-11): a packet that never commits is a TIMEOUT, not a later value failure
+        if (ia0 == pcw) begin fail = fail + 1; $display("TIMEOUT tb_k3a: the packet at %0d never committed (hold0)", pcw); end end endtask
     reg [11:0] pcw1;
     task hold1; integer w; begin pcw1 = ia1; w = 0;
-        while (ia1 == pcw1 && w < 20) begin cyc; w = w + 1; end end endtask
+        while (ia1 == pcw1 && w < 20) begin cyc; w = w + 1; end
+        // Codex R62-04 class (RR-11): a packet that never commits is a TIMEOUT, not a later value failure
+        if (ia1 == pcw1) begin fail = fail + 1; $display("TIMEOUT tb_k3a: the packet at %0d never committed (hold1)", pcw1); end end endtask
     task regs; begin   // r8..r13 of both cores
         dut0.gr[10] = 32'hA0A0A0A0; dut0.gr[11] = 32'hA1A1A1A1; dut0.gr[12] = 32'hB0B0B0B0; dut0.gr[13] = 32'hB1B1B1B1;
         dut1.gr[10] = 32'hA0A0A0A0; dut1.gr[11] = 32'hA1A1A1A1; dut1.gr[12] = 32'hB0B0B0B0; dut1.gr[13] = 32'hB1B1B1B1;

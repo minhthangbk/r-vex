@@ -17,7 +17,9 @@ module tb_piu;
     wire done; wire [31:0] cycles;
     integer pass = 0, fail = 0, k;
 
-    rvex_core dut(.clk(clk), .reset(reset), .start(start), .done(done), .cycles(cycles));
+    wire c_dq, c_dq2, c_iq;   // Codex R62-04 (RR-11): request ports checked idle after the drain
+    rvex_core dut(.clk(clk), .reset(reset), .start(start), .done(done), .cycles(cycles),
+                  .d_req(c_dq), .d2_req(c_dq2), .i_req(c_iq));
     always #5 clk = ~clk;
 
     function [31:0] rr;  input [6:0] op; input [5:0] d,a,b; begin
@@ -103,10 +105,13 @@ module tb_piu;
         reset = 0; start = 1;
         k = 0;
         while (done !== 1'b1 && k < 200) begin @(posedge clk); k = k + 1; end
+        if (done !== 1'b1) $display("TIMEOUT tb_piu: no STOP within 200 cycles (RR-11)");
         repeat (2) @(posedge clk);
 
         $display("============= PIU directed test (bare core) =============");
         chk("done",                  done, 1);
+        repeat (6) @(posedge clk); #1;
+        chk("DRAIN no D / I request 8 cycles after done", {c_dq, c_dq2, c_iq}, 3'd0);
         chk("PIU-01/02 ID ldw",      dut.gr[20], 32'h50495501);
         chk("PIU-02 ldh lane",       dut.gr[21], 32'h00005501);
         chk("PIU-02 hole reads 0",   dut.gr[32], 0);
