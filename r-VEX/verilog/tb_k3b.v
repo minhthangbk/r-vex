@@ -4,9 +4,10 @@
 //   R rows  0x0F imm type 11 sub 3 / 7 and 0x42 imm type 10 / 11 write nothing; slots 0..3 never run the cmpy family
 //   P rows  add2 / sub2 / hadd2 / hsub2 / packhh / packll / packhl / packlh (0x42 imm type 00) in every slot 0..7
 //   F row   FP-14: a pending fadd r9 holds the next packet's hadd2 that reads it as rB (pk16.md PK-01)
+//   M rows  piu.md PIU-23 (BUG-426): LDBYTES / STBYTES: ldo slot 2 + stq slot 3 add 32 / 16, sth slot 2 + ldb slot 3 add 1 / 2
 // Mutants (mutate.py): CX-M1 conjugate sign, CX-M2 no rounding, CX-M3 hi / lo swapped, CX-M5 cmpyc15 = cmpy15, CX-M6 sub 3
 // executes, PK-M1 hadd2 without the 17th bit, PK-M2 packhl halves swapped, PK-M3 slot 5 without the family, PK-M4 add2
-// carry into the high half, PK-M6 imm type 10 executes.
+// carry into the high half, PK-M6 imm type 10 executes, PIU-M23 stq counted as 4 bytes.
 `timescale 1ns/1ps
 `include "rvex_defs.vh"
 
@@ -28,6 +29,10 @@ module tb_k3b;
         op3 = {op, imt, d, a, b, sub, 2'b00}; end endfunction
     function [31:0] rr; input [6:0] op; input [5:0] d, a, b; begin rr = {op, 2'b00, d, a, b, 5'b0}; end endfunction
     function [255:0] pk; input [31:0] s7, s6, s5, s4, s3, s2, s1, s0; begin pk = {s7, s6, s5, s4, s3, s2, s1, s0}; end endfunction
+    // memory forms at offset 0: ldo (quads [22:19] / [10:7]), stq (pairs [22:18] / [10:6]), ldb / sth (rD or data [22:17])
+    function [31:0] ldo0; input [5:0] qa, qb, b; begin ldo0 = {`MEM_LDO, 2'b00, qa[5:2], 2'b00, b, qb[5:2], 5'b0, 2'b00}; end endfunction
+    function [31:0] stq0; input [5:0] pa, pb, b; begin stq0 = {`MEM_STQ, 2'b00, pa[5:1], 1'b0, b, pb[5:1], 1'b0, 3'b0, 2'b00}; end endfunction
+    function [31:0] mem0; input [6:0] op; input [5:0] d, b; begin mem0 = {op, `NO_IMM, d, b, 9'd0, 2'b00}; end endfunction
     task chk; input [511:0] name; input [63:0] got, expected; begin
         if (got === expected) begin pass = pass + 1; $display("PASS %0s got=%08x", name, got); end
         else begin fail = fail + 1; $display("FAIL %0s got=%08x expected=%08x", name, got, expected); end
@@ -186,6 +191,15 @@ module tb_k3b;
         i0 = pk(0, 0, 0, 0, 0, 0, 0, op3(`ALU_ASRPK, 2'b00, 6'd20, 6'd8, 6'd9, 3'd2)); hold0; i0 = 0; repeat (2) cyc;
         chk("F hadd2 with rB = r9 held by a pending r9", dut0.u_piu.fpstall, pc0 + 1);
         chk("F hadd2 reads the FP result (3.75)", dut0.gr[20], 32'h20390002);
+        // M rows: PIU-23 byte counters (dmem words 16.. as scratch, r8 = 64)
+        dut0.gr[8] = 32'd64; pc0 = dut0.u_piu.ldbytes; k = dut0.u_piu.stbytes;
+        i0 = pk(0, 0, 0, 0, stq0(6'd10, 6'd12, 6'd8), ldo0(6'd36, 6'd40, 6'd8), 0, 0); cyc; i0 = 0; cyc;
+        chk("M PIU-23 ldo adds 32 load bytes", dut0.u_piu.ldbytes - pc0, 32);
+        chk("M PIU-23 stq adds 16 store bytes", dut0.u_piu.stbytes - k, 16);
+        pc0 = dut0.u_piu.ldbytes; k = dut0.u_piu.stbytes;
+        i0 = pk(0, 0, 0, 0, mem0(`MEM_LDB, 6'd30, 6'd8), mem0(`MEM_STH, 6'd11, 6'd8), 0, 0); cyc; i0 = 0; cyc;
+        chk("M PIU-23 ldb adds 1 load byte", dut0.u_piu.ldbytes - pc0, 1);
+        chk("M PIU-23 sth adds 2 store bytes", dut0.u_piu.stbytes - k, 2);
         $display("K3B: %0d passed, %0d failed", pass, fail);
         $display("RESULT: K3B %s", fail == 0 ? "PASSED" : "FAILED");
         $finish;

@@ -66,6 +66,22 @@ module rvex_piu (
     reg        en;
     reg [63:0] cyc;
     reg [31:0] pkt, ops, alu, mul16, mul32, ld, st, ctl, brt, noppkt, xnop, istall, dstall, mulpkt, semstall, semfail, misalign, flop, fpstall, memseq, fpop;   // r32 PIU-22 FPOP (0xFE80)
+    // r33 BUG-426 (piu.md PIU-23, throughput.md T-06): bytes of the committed loads / stores of slots 2 and 3, the width
+    // from the opcode (ldb / stb 1, ldh / sth 2, ldw / stw 4, ldd 8, ldq / stq 16, ldo 32, pft 0)
+    reg [31:0] ldbytes, stbytes;
+    function [5:0] mbytes; input [6:0] op; begin
+        // the MEM_* codes of rvex_defs.vh as literals: the PIU unit test compiles this file without rvex_defs.vh
+        case (op)
+            7'h11, 7'h16: mbytes = 6'd4;            // ldw, stw
+            7'h12, 7'h13, 7'h17: mbytes = 6'd2;     // ldh, ldhu, sth
+            7'h14, 7'h15, 7'h18: mbytes = 6'd1;     // ldb, ldbu, stb
+            7'h1A: mbytes = 6'd8;                   // ldd
+            7'h1B, 7'h1E: mbytes = 6'd16;           // ldq, stq
+            7'h1D: mbytes = 6'd32;                  // ldo
+            default: mbytes = 6'd0;                 // pft (0x19) and the rest
+        endcase
+    end endfunction
+    wire [5:0] b2 = mbytes(opv[20:14]), b3 = mbytes(opv[27:21]);
     reg [31:0] slot [0:7];
     integer k;
 
@@ -130,6 +146,8 @@ module rvex_piu (
             6'h1E: rdata = slot[6];
             6'h1F: rdata = slot[7];
             6'h20: rdata = fpop;        // r32 PIU-22: 0xFE80
+            6'h21: rdata = ldbytes;     // r33 PIU-23: 0xFE84
+            6'h22: rdata = stbytes;     // r33 PIU-23: 0xFE88
             default: rdata = 32'd0;
         endcase
     end
@@ -168,6 +186,8 @@ module rvex_piu (
             6'h1E: rdata2 = slot[6];
             6'h1F: rdata2 = slot[7];
             6'h20: rdata2 = fpop;       // r32 PIU-22
+            6'h21: rdata2 = ldbytes;    // r33 PIU-23: 0xFE84
+            6'h22: rdata2 = stbytes;    // r33 PIU-23: 0xFE88
             default: rdata2 = 32'd0;
         endcase
     end
@@ -176,7 +196,7 @@ module rvex_piu (
         if (reset || (we && addr == 6'h00 && wdata[1]) || (we2 && addr2 == 6'h00 && wdata2[1])) begin
             cyc <= 64'd0; pkt <= 0; ops <= 0; alu <= 0; mul16 <= 0; mul32 <= 0; ld <= 0; st <= 0;
             ctl <= 0; brt <= 0; noppkt <= 0; xnop <= 0; istall <= 0; dstall <= 0; mulpkt <= 0; semstall <= 0; semfail <= 0;
-            misalign <= 0; flop <= 0; fpstall <= 0; memseq <= 0; fpop <= 0;
+            misalign <= 0; flop <= 0; fpstall <= 0; memseq <= 0; fpop <= 0; ldbytes <= 0; stbytes <= 0;
             for (k = 0; k < 8; k = k + 1) slot[k] <= 0;
         end else begin
             if (cnt) cyc <= cyc + 64'd1;
@@ -194,6 +214,8 @@ module rvex_piu (
                 mul32 <= mul32 + n_m32;
                 ld    <= ld + ld3 + ld2;
                 st    <= st + st3 + st2;
+                ldbytes <= ldbytes + (ld2 ? b2 : 6'd0) + (ld3 ? b3 : 6'd0);   // PIU-23
+                stbytes <= stbytes + (st2 ? b2 : 6'd0) + (st3 ? b3 : 6'd0);
                 ctl   <= ctl + ctrl0 + ctrl1;
                 brt   <= brt + (taken0 | taken1);
                 if (nz == 8'd0) noppkt <= noppkt + 1;
