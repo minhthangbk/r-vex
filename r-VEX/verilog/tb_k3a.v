@@ -4,6 +4,7 @@
 //   B2 stq slot 2 -16[r8 = 48] <- r12:r13, r10:r11: words 8..11, pair A first        (SQS-01 offset, slot 2)
 //   B3 stq misaligned (r8 = 18): nothing written, PIU MISALIGN + 1, PIU ST + 1       (SQS-03, SQS-07)
 //   B4 stq word 3 in the I/O page (r8 = 0xFDF4): nothing written                     (SQS-04)
+//   B3s / B4s the B3 / B4 stq in slot 2 (r33 5a gate 2 F1, BUG-463: the slot-2 guards stq_ok2 and the misal2 term)
 //   B5 stq slot 3 of words 4..7 beside ldw slot 2 of word 5: the load reads the old word (SQS-05, MEM2-03)
 //   B6 asrpk r8:r9 >> 15 in every slot 0..7                                          (AP-02, AP-03)
 //   B7 asrpk >> 0 / >> 31: each half truncated, arithmetic                           (AP-02)
@@ -17,7 +18,8 @@
 // Mutants (mutate.py): SQS-M1 pairs swapped (B1), SQS-M2 misaligned writes (B3), SQS-M3 load sees the new word (B5),
 // SQS-M5 PIU ST not counted (B3), SQS-M6 interlock without the stq fields (B10), SQS-M8 EXT order (E1), AP-M1 halves
 // swapped (B6), AP-M2 logical shift (B7), AP-M3 shift u5 - 1 (B6), AP-M4 rA + 1 not read (B6), AP-M5 reserved mode
-// writes (B8), AP-M6 fhit without the pair term (B9).
+// writes (B8), AP-M6 fhit without the pair term (B9), SQS-M17 / M19 slot-2 misaligned writes / not counted (B3s),
+// SQS-M18 slot 2 writes the I/O page (B4s).
 `timescale 1ns/1ps
 `include "rvex_defs.vh"
 
@@ -104,6 +106,18 @@ module tb_k3a;
         i0 = pk(0, 0, 0, 0, stq(10, 12, 8, 0), 0, 0, 0); cyc; i0 = 0; cyc;
         chk("B4 I/O page: word 0xFDF4 untouched", dut0.dmem[16'hFDF4 >> 2], 32'hD0D0D0D0);
         chk("B4 I/O page: word 0xFDF8 untouched", dut0.dmem[(16'hFDF4 >> 2) + 1], 32'hD0D0D0D0);
+        // B3s: B3 in slot 2
+        clr; dut0.gr[8] = 18; pc0 = dut0.u_piu.misalign; k = dut0.u_piu.st;
+        i0 = pk(0, 0, 0, 0, 0, stq(10, 12, 8, 0), 0, 0); cyc; i0 = 0; cyc;
+        chk("B3s slot 2 misaligned: word 4 untouched", dut0.dmem[4], 32'h44444444);
+        chk("B3s slot 2 misaligned: word 5 untouched", dut0.dmem[5], 32'h55555555);
+        chk("B3s slot 2 PIU MISALIGN + 1", dut0.u_piu.misalign, pc0 + 1);
+        chk("B3s slot 2 PIU ST + 1", dut0.u_piu.st, k + 1);
+        // B4s: B4 in slot 2
+        clr; dut0.gr[8] = 32'hFDF4; for (k = 0; k < 4; k = k + 1) dut0.dmem[(16'hFDF4 >> 2) + k] = 32'hD0D0D0D0;
+        i0 = pk(0, 0, 0, 0, 0, stq(10, 12, 8, 0), 0, 0); cyc; i0 = 0; cyc;
+        chk("B4s slot 2 I/O page: word 0xFDF4 untouched", dut0.dmem[16'hFDF4 >> 2], 32'hD0D0D0D0);
+        chk("B4s slot 2 I/O page: word 0xFDF8 untouched", dut0.dmem[(16'hFDF4 >> 2) + 1], 32'hD0D0D0D0);
         // B5
         clr; dut0.gr[8] = 16; dut0.gr[20] = 0;
         i0 = pk(0, 0, 0, 0, stq(10, 12, 8, 0), ldw(20, 0, 20), 0, 0); cyc; i0 = 0; cyc;
