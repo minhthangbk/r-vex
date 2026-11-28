@@ -33,10 +33,10 @@ CORE="rvex_defs.vh alu.v mul.v mem_unit.v ctrl_unit.v rvex_core.v"
 LOG="sim_results_all.log"
 : > "$LOG"
 
-run() {   # name  "<sources>"  <top.v>
-    local name="$1"; local srcs="$2"; local tb="$3"
+run() {   # name  "<sources>"  <top.v>  [iverilog flags; r33 5a gate 3: tb_ext_wide_dual -DDUAL=1]
+    local name="$1"; local srcs="$2"; local tb="$3"; local fl="${4:-}"
     echo "### Building $name ###" | tee -a "$LOG"
-    iverilog -g2012 -I . -o "$name.vvp" $srcs "$tb"
+    iverilog -g2012 -I . $fl -o "$name.vvp" $srcs "$tb"
     echo "### Running  $name ###" | tee -a "$LOG"
     vvp "$name.vvp" | tee -a "$LOG"
     echo | tee -a "$LOG"
@@ -80,6 +80,9 @@ run tb_fpu_pipe          "$CORE"                               tb_fpu_pipe.v   #
 run tb_k3a               "$CORE"                               tb_k3a.v        # r33 stq.md SQS-01..08, asrpk.md AP-01..05
 run tb_k3b               "$CORE"                               tb_k3b.v        # r33 cmpy.md CX-01..05, pk16.md PK-01..04 / PK-06
 run tb_wide_s2           "$CORE"                               tb_wide_s2.v    # r33 5a gate 2 F1: ldd / ldq / ldo slot-2 misaligned + I/O rows
+run tb_ext_wide          "$CORE"                               tb_ext_wide.v   -DDUAL=0   # r33 5a gate 3 F1: EXT D-port guard copies
+run tb_ext_wide_dual     "$CORE"                               tb_ext_wide.v   -DDUAL=1   # r33 5a gate 3 F2: DUAL_D port-2 stq arms
+run tb_wide_ends         "$CORE"                               tb_wide_ends.v  # r33 5a gate 3 F3 / F4: word-0 I/O end, PIU-23 widths
 run tb_fpx_core          "$CORE"                               tb_fpx_core.v   # r32 fpu.md FP-17..FP-22: FMA, pair, cross-lane
 run tb_r27_fp_hold       "$CORE"                               tb_r27_fp_hold.v
 run tb_mem2             "$CORE"                               tb_mem2.v
