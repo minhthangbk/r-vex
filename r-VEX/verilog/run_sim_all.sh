@@ -135,6 +135,8 @@ iverilog -g2012 -I . -Ptb_verify_r11_dpf.L1S=4 -Ptb_verify_r11_dpf.DEG=2 -o tb_v
 for seed in 1 2; do
     echo "### Running  tb_verify_r11_dpf seed $seed ###" | tee -a "$LOG"
     vvp tb_verify_r11_dpf.vvp +SEED=$seed | tee -a "$LOG"
+    # r33 5a gate 6 F1 (BUG-486): its own header, so coverage COV-06 sees one RESULT line per section
+    echo "### Running  tb_verify_r11_dpf4 seed $seed ###" | tee -a "$LOG"
     vvp tb_verify_r11_dpf4.vvp +SEED=$seed | tee -a "$LOG"
 done
 run tb_codex_r22_ipf_edges "l1i_cache.v"                  tb_codex_r22_ipf_edges.v
