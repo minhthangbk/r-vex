@@ -45,6 +45,7 @@ module ctrl_unit #(parameter PC_W = 12) (
             `CTRL_RETURN: begin taken = 1'b1; pc_goto = lr[PC_W-1:0]; link_val = sp + {20'b0, offset}; writes_link = 1'b1; end
             `CTRL_RFI  : begin taken = 1'b1; pc_goto = lr[PC_W-1:0]; link_val = sp + {20'b0, offset}; writes_link = 1'b1; is_rfi = 1'b1; end
             `CTRL_XNOP : begin is_xnop = 1'b1; xnop_n = offset; end
+            `CTRL_LOOP : begin /* r34 hwloop.md HL-01: no branch, no link; the loop state is in rvex_core.v */ end
             `OP_NOP    : begin /* no branch */ end
             default    : out_valid = 1'b0;
         endcase

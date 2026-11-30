@@ -358,6 +358,7 @@ tb_codex_stall.v:105: $finish called at 146000 (1ps)
   PASS PIU-03 EN off : 0
 ============= PIU directed test (bare core) =============
   PASS done : 1
+  PASS  / I request 8 cycles after done : 0
   PASS PIU-01/02 ID ldw : 1346983169
   PASS PIU-02 ldh lane : 21761
   PASS PIU-02 hole reads 0 : 0
@@ -375,9 +376,9 @@ tb_codex_stall.v:105: $finish called at 146000 (1ps)
   PASS PIU-07 NOPPKT final : 1
   PASS PIU-03 EN after STOP : 0
 =========================================================
-PIU TEST: 45 passed, 0 failed
+PIU TEST: 46 passed, 0 failed
 RESULT: PIU PASSED
-tb_piu.v:130: $finish called at 305000 (1ps)
+tb_piu.v:135: $finish called at 366000 (1ps)
 
 ### Building tb_misalign ###
 ### Running  tb_misalign ###
@@ -494,13 +495,15 @@ PASS 2-01 slot-2 port MEMSEQ readback got=2668
 PASS EM2-01 slot-2 port FLOP readback got=3856
 PASS PIU-22 FPOP readback at 0x80 got=3968
 PASS PIU-22 slot-2 port FPOP readback got=3968
+PASS PIU-24 HWLOOP readback at 0x8C got=3980
+PASS U-24 slot-2 port HWLOOP readback got=3980
 PASS opcode 12 OPS got=1
 PASS opcode 12 MUL16 got=0
 PASS opcode 12 MUL32 got=0
 PASS opcode 12 ALU got=1
-CODEX PIU EDGES: 47 passed, 0 failed
+CODEX PIU EDGES: 49 passed, 0 failed
 RESULT: CODEX PIU EDGES PASSED
-tb_codex_piu_edges.v:104: $finish called at 86000 (1ps)
+tb_codex_piu_edges.v:109: $finish called at 86000 (1ps)
 
 ### Building tb_codex_piu_core ###
 ### Running  tb_codex_piu_core ###
@@ -708,13 +711,410 @@ PASS FP-14 T20 dot4 rD pending (r8): one cycle got=0000000000000013
 PASS FP-14 T20 dot4 pair B half pending (r7): one cycle got=0000000000000014
 PASS FP-14 T20 FP pair rD half pending (r13): one cycle got=0000000000000015
 PASS FP-14 T20 FP pair rB half pending (r7): one cycle got=0000000000000016
+PASS add reading r8 (imm type 00, slot 4) is not held by a pending r9 got=0000000000000016
+PASS U add r8 + imm (imm type 01, slot 4) is not held by a pending r9 got=0000000000000016
+PASS efined FP form (imm 11 sub 7, rD r8) is not held by a pending r9 got=0000000000000016
+PASS T22a add r4+64 (imm names r8): not held got=0000000000000016
+PASS T22b ldw 64[r0] (offset names r8): not held got=0000000000000016
+PASS T22c goto lands on its target got=00000000000000c8
+PASS T22c goto (offset names r8): not held got=0000000000000016
+PASS T22d add r8+0 (rA of imm form): held 1 got=0000000000000017
+PASS T22d the imm form reads the FP result got=0000000040700000
+PASS T22e stw 0[r0] = r8 (store data): held 1 got=0000000000000018
+PASS T22f ldw 0[r8] (base): held 1 got=0000000000000019
+PASS T22g xor imt 11 reading r8: held 1 got=000000000000001a
 PASS drain: STOP ends the core got=0000000000000001
 PASS FP-13 the FP op before STOP wrote its result got=0000000040700000
 PASS drain: no fetch after STOP got=0000000000000000
 PASS drain: no data access after STOP got=0000000000000000
-FPU PIPE: 66 passed, 0 failed
+FPU PIPE: 78 passed, 0 failed
 RESULT: FPU PIPE PASSED
-tb_fpu_pipe.v:323: $finish called at 2556000 (1ps)
+tb_fpu_pipe.v:388: $finish called at 2996000 (1ps)
+
+### Building tb_k3a ###
+### Running  tb_k3a ###
+PASS B1 stq word 4 = r10 got=00000000a0a0a0a0
+PASS B1 stq word 5 = r11 got=00000000a1a1a1a1
+PASS B1 stq word 6 = r12 got=00000000b0b0b0b0
+PASS B1 stq word 7 = r13 got=00000000b1b1b1b1
+PASS B1 word 8 untouched got=0000000088888888
+PASS B2 slot 2 offset -16: word 8 = r12 got=00000000b0b0b0b0
+PASS B2 word 9 = r13 got=00000000b1b1b1b1
+PASS B2 word 10 = r10 got=00000000a0a0a0a0
+PASS B2 word 11 = r11 got=00000000a1a1a1a1
+PASS B2 word 7 untouched got=0000000077777777
+PASS B3 misaligned: word 4 untouched got=0000000044444444
+PASS B3 misaligned: word 5 untouched got=0000000055555555
+PASS B3 PIU MISALIGN + 1 got=0000000000000001
+PASS B3 PIU ST + 1 got=0000000000000003
+PASS B4 I/O page: word 0xFDF4 untouched got=00000000d0d0d0d0
+PASS B4 I/O page: word 0xFDF8 untouched got=00000000d0d0d0d0
+PASS B3s slot 2 misaligned: word 4 untouched got=0000000044444444
+PASS B3s slot 2 misaligned: word 5 untouched got=0000000055555555
+PASS B3s slot 2 PIU MISALIGN + 1 got=0000000000000002
+PASS B3s slot 2 PIU ST + 1 got=0000000000000005
+PASS B4s slot 2 I/O page: word 0xFDF4 untouched got=00000000d0d0d0d0
+PASS B4s slot 2 I/O page: word 0xFDF8 untouched got=00000000d0d0d0d0
+PASS B5 ldw of word 5 beside the stq reads the old word got=0000000055555555
+PASS B5 stq wrote word 5 got=00000000a1a1a1a1
+PASS B6 asrpk r8:r9 >> 15 (slot k) got=000000007fff8000
+PASS B6 asrpk r8:r9 >> 15 (slot k) got=000000007fff8000
+PASS B6 asrpk r8:r9 >> 15 (slot k) got=000000007fff8000
+PASS B6 asrpk r8:r9 >> 15 (slot k) got=000000007fff8000
+PASS B6 asrpk r8:r9 >> 15 (slot k) got=000000007fff8000
+PASS B6 asrpk r8:r9 >> 15 (slot k) got=000000007fff8000
+PASS B6 asrpk r8:r9 >> 15 (slot k) got=000000007fff8000
+PASS B6 asrpk r8:r9 >> 15 (slot k) got=000000007fff8000
+PASS B7 asrpk >> 0 truncates each half got=000000005678def0
+PASS B7 asrpk >> 31 arithmetic got=00000000ffff0000
+PASS B8 asrpk odd rA writes nothing got=00000000cafe0001
+PASS B8 asrpk mode 01 writes nothing got=00000000cafe0002
+PASS B8 asrpk imm type 10 writes nothing got=00000000cafe0003
+PASS B9 asrpk of r8:r9 held by a pending r8 got=0000000000000001
+PASS B9 asrpk reads the FP result (3.75 >> 16) got=0000000040700001
+PASS B9 asrpk of r8:r9 held by a pending r9 (rA + 1) got=0000000000000002
+PASS B9 asrpk of r8:r9 not held by a pending r10 got=0000000000000002
+PASS B10 stq with pair A r10:r11 held by a pending r11 got=0000000000000003
+PASS B10 stq stores the FP result got=0000000040700000
+PASS E1 EXT stq: 4 accesses got=0000000000000004
+PASS E1 EXT stq access k address got=0000000000000010
+PASS E1 EXT stq access k is a word write got=0000000000000003
+PASS E1 EXT stq access k address got=0000000000000014
+PASS E1 EXT stq access k is a word write got=0000000000000003
+PASS E1 EXT stq access k address got=0000000000000018
+PASS E1 EXT stq access k is a word write got=0000000000000003
+PASS E1 EXT stq access k address got=000000000000001c
+PASS E1 EXT stq access k is a word write got=0000000000000003
+PASS E1 EXT stq data word 0 = r10 got=00000000a0a0a0a0
+PASS E1 EXT stq data word 1 = r11 got=00000000a1a1a1a1
+PASS E1 EXT stq data word 2 = r12 got=00000000b0b0b0b0
+PASS E1 EXT stq data word 3 = r13 got=00000000b1b1b1b1
+PASS E2 EXT: 5 accesses got=0000000000000005
+PASS E2 EXT: the load first (a read) got=0000000000000014
+PASS E2 EXT: then the stq word 0 write got=0000000100000010
+PASS E2 EXT: the load reads the port word got=000000005a5a5a5a
+K3A: 60 passed, 0 failed
+RESULT: K3A PASSED
+tb_k3a.v:185: $finish called at 546000 (1ps)
+
+### Building tb_k3b ###
+### Running  tb_k3b ###
+PASS C0 cmpy15 slot 4 got=000000000f9ff060
+PASS C0 cmpyc15 slot 5 got=000000000f9f0f9f
+PASS C0 cmpyr15 slot 6 got=000000000fa0f060
+PASS C0 cmpy15 slot 7 got=000000000f9ff060
+PASS C1 cmpy15 slot 4 got=0000000001d217eb
+PASS C1 cmpyc15 slot 5 got=00000000e814fe2d
+PASS C1 cmpyr15 slot 6 got=0000000001d317eb
+PASS C1 cmpy15 slot 7 got=0000000001d217eb
+PASS C2 cmpy15 slot 4 got=0000000000000000
+PASS C2 cmpyc15 slot 5 got=0000000000000000
+PASS C2 cmpyr15 slot 6 got=0000000000000000
+PASS C2 cmpy15 slot 7 got=0000000000000000
+PASS C3 cmpy15 slot 4 got=000000000002ffff
+PASS C3 cmpyc15 slot 5 got=00000000ffff0002
+PASS C3 cmpyr15 slot 6 got=000000000003ffff
+PASS C3 cmpy15 slot 7 got=000000000002ffff
+PASS C4 cmpy15 slot 4 got=000000000000ffff
+PASS C4 cmpyc15 slot 5 got=00000000ffff0000
+PASS C4 cmpyr15 slot 6 got=0000000000000000
+PASS C4 cmpy15 slot 7 got=000000000000ffff
+PASS C5 cmpy15 slot 4 got=0000000000009e0a
+PASS C5 cmpyc15 slot 5 got=0000000061f50000
+PASS C5 cmpyr15 slot 6 got=0000000000009e0b
+PASS C5 cmpy15 slot 7 got=0000000000009e0a
+PASS R cmpy family sub 7 writes nothing (slot 7) got=00000000cafe0017
+PASS R cmpy family sub 3 writes nothing (slot 6) got=00000000cafe0016
+PASS R 0x42 imm type 11 writes nothing (slot 5) got=00000000cafe0015
+PASS R 0x42 imm type 10 writes nothing (slot 4) got=00000000cafe0014
+PASS R cmpy15 in slot 0..3 writes nothing got=00000000cafe0018
+PASS R cmpy15 in slot 0..3 writes nothing got=00000000cafe0019
+PASS R cmpy15 in slot 0..3 writes nothing got=00000000cafe001a
+PASS R cmpy15 in slot 0..3 writes nothing got=00000000cafe001b
+PASS P0 sub 0 slot 0 got=0000000080000000
+PASS P0 sub 1 slot 1 got=000000007ffe0000
+PASS P0 sub 2 slot 2 got=0000000040008000
+PASS P0 sub 3 slot 3 got=000000003fff0000
+PASS P0 sub 4 slot 4 got=000000007fff0001
+PASS P0 sub 5 slot 5 got=0000000080008000
+PASS P0 sub 6 slot 6 got=000000007fff8000
+PASS P0 sub 7 slot 7 got=0000000080000001
+PASS P0 sub 4 slot 0 got=000000007fff0001
+PASS P0 sub 5 slot 1 got=0000000080008000
+PASS P0 sub 6 slot 2 got=000000007fff8000
+PASS P0 sub 7 slot 3 got=0000000080000001
+PASS P0 sub 0 slot 4 got=0000000080000000
+PASS P0 sub 1 slot 5 got=000000007ffe0000
+PASS P0 sub 2 slot 6 got=0000000040008000
+PASS P0 sub 3 slot 7 got=000000003fff0000
+PASS P1 sub 0 slot 0 got=00000000acf03568
+PASS P1 sub 1 slot 1 got=0000000077787788
+PASS P1 sub 2 slot 2 got=00000000d6781ab4
+PASS P1 sub 3 slot 3 got=000000003bbc3bc4
+PASS P1 sub 4 slot 4 got=0000000012349abc
+PASS P1 sub 5 slot 5 got=000000005678def0
+PASS P1 sub 6 slot 6 got=000000001234def0
+PASS P1 sub 7 slot 7 got=0000000056789abc
+PASS P1 sub 4 slot 0 got=0000000012349abc
+PASS P1 sub 5 slot 1 got=000000005678def0
+PASS P1 sub 6 slot 2 got=000000001234def0
+PASS P1 sub 7 slot 3 got=0000000056789abc
+PASS P1 sub 0 slot 4 got=00000000acf03568
+PASS P1 sub 1 slot 5 got=0000000077787788
+PASS P1 sub 2 slot 6 got=00000000d6781ab4
+PASS P1 sub 3 slot 7 got=000000003bbc3bc4
+PASS P2 sub 0 slot 0 got=0000000000000000
+PASS P2 sub 1 slot 1 got=0000000000000000
+PASS P2 sub 2 slot 2 got=0000000080008000
+PASS P2 sub 3 slot 3 got=0000000000000000
+PASS P2 sub 4 slot 4 got=0000000080008000
+PASS P2 sub 5 slot 5 got=0000000080008000
+PASS P2 sub 6 slot 6 got=0000000080008000
+PASS P2 sub 7 slot 7 got=0000000080008000
+PASS P2 sub 4 slot 0 got=0000000080008000
+PASS P2 sub 5 slot 1 got=0000000080008000
+PASS P2 sub 6 slot 2 got=0000000080008000
+PASS P2 sub 7 slot 3 got=0000000080008000
+PASS P2 sub 0 slot 4 got=0000000000000000
+PASS P2 sub 1 slot 5 got=0000000000000000
+PASS P2 sub 2 slot 6 got=0000000080008000
+PASS P2 sub 3 slot 7 got=0000000000000000
+PASS P3 sub 0 slot 0 got=0000000000000000
+PASS P3 sub 1 slot 1 got=00000000fffe0002
+PASS P3 sub 2 slot 2 got=0000000000000000
+PASS P3 sub 3 slot 3 got=00000000ffff0001
+PASS P3 sub 4 slot 4 got=00000000ffff0001
+PASS P3 sub 5 slot 5 got=000000000001ffff
+PASS P3 sub 6 slot 6 got=00000000ffffffff
+PASS P3 sub 7 slot 7 got=0000000000010001
+PASS P3 sub 4 slot 0 got=00000000ffff0001
+PASS P3 sub 5 slot 1 got=000000000001ffff
+PASS P3 sub 6 slot 2 got=00000000ffffffff
+PASS P3 sub 7 slot 3 got=0000000000010001
+PASS P3 sub 0 slot 4 got=0000000000000000
+PASS P3 sub 1 slot 5 got=00000000fffe0002
+PASS P3 sub 2 slot 6 got=0000000000000000
+PASS P3 sub 3 slot 7 got=00000000ffff0001
+PASS F hadd2 with rB = r9 held by a pending r9 got=0000000000000001
+PASS F hadd2 reads the FP result (3.75) got=0000000020390002
+PASS M PIU-23 ldo adds 32 load bytes got=0000000000000020
+PASS M PIU-23 stq adds 16 store bytes got=0000000000000010
+PASS M PIU-23 ldb adds 1 load byte got=0000000000000001
+PASS M PIU-23 sth adds 2 store bytes got=0000000000000002
+K3B: 102 passed, 0 failed
+RESULT: K3B PASSED
+tb_k3b.v:207: $finish called at 416000 (1ps)
+
+### Building tb_wide_s2 ###
+### Running  tb_wide_s2 ###
+PASS D1 slot 2 ldd misaligned: dst1 = 0 got=0000000000000000
+PASS D1 slot 2 ldd misaligned: dst2 = 0 got=0000000000000000
+PASS D1 slot 2 ldd misaligned: PIU MISALIGN + 1 got=0000000000000001
+PASS D2 slot 2 ldd ea + 4 in the I/O page: dst1 kept got=00000000deadbeef
+PASS D2 slot 2 ldd ea + 4 in the I/O page: dst2 kept got=00000000deadbeef
+PASS D2 slot 2 ldd I/O page: MISALIGN unchanged got=0000000000000001
+PASS Q1 slot 2 ldq misaligned: destination 0 got=0000000000000000
+PASS Q1 slot 2 ldq misaligned: destination 0 got=0000000000000000
+PASS Q1 slot 2 ldq misaligned: destination 0 got=0000000000000000
+PASS Q1 slot 2 ldq misaligned: destination 0 got=0000000000000000
+PASS Q1 slot 2 ldq misaligned: PIU MISALIGN + 1 got=0000000000000002
+PASS Q2 slot 2 ldq word 3 in the I/O page: destination kept got=00000000deadbeef
+PASS Q2 slot 2 ldq word 3 in the I/O page: destination kept got=00000000deadbeef
+PASS Q2 slot 2 ldq word 3 in the I/O page: destination kept got=00000000deadbeef
+PASS Q2 slot 2 ldq word 3 in the I/O page: destination kept got=00000000deadbeef
+PASS O1 slot 2 ldo misaligned: destination 0 got=0000000000000000
+PASS O1 slot 2 ldo misaligned: destination 0 got=0000000000000000
+PASS O1 slot 2 ldo misaligned: destination 0 got=0000000000000000
+PASS O1 slot 2 ldo misaligned: destination 0 got=0000000000000000
+PASS O1 slot 2 ldo misaligned: destination 0 got=0000000000000000
+PASS O1 slot 2 ldo misaligned: destination 0 got=0000000000000000
+PASS O1 slot 2 ldo misaligned: destination 0 got=0000000000000000
+PASS O1 slot 2 ldo misaligned: destination 0 got=0000000000000000
+PASS O1 slot 2 ldo misaligned: PIU MISALIGN + 1 got=0000000000000003
+PASS O2 slot 2 ldo word 7 in the I/O page: destination kept got=00000000deadbeef
+PASS O2 slot 2 ldo word 7 in the I/O page: destination kept got=00000000deadbeef
+PASS O2 slot 2 ldo word 7 in the I/O page: destination kept got=00000000deadbeef
+PASS O2 slot 2 ldo word 7 in the I/O page: destination kept got=00000000deadbeef
+PASS O2 slot 2 ldo word 7 in the I/O page: destination kept got=00000000deadbeef
+PASS O2 slot 2 ldo word 7 in the I/O page: destination kept got=00000000deadbeef
+PASS O2 slot 2 ldo word 7 in the I/O page: destination kept got=00000000deadbeef
+PASS O2 slot 2 ldo word 7 in the I/O page: destination kept got=00000000deadbeef
+PASS A1 slot 2 ldd aligned: dst1 = word 0 got=0000000001010101
+PASS A1 slot 2 ldd aligned: dst2 = word 1 got=0000000002020202
+PASS A1 slot 2 ldq aligned: word k got=0000000001010101
+PASS A1 slot 2 ldq aligned: word k got=0000000002020202
+PASS A1 slot 2 ldq aligned: word k got=0000000003030303
+PASS A1 slot 2 ldq aligned: word k got=0000000004040404
+PASS A1 slot 2 ldo aligned: word k got=0000000001010101
+PASS A1 slot 2 ldo aligned: word k got=0000000002020202
+PASS A1 slot 2 ldo aligned: word k got=0000000003030303
+PASS A1 slot 2 ldo aligned: word k got=0000000004040404
+PASS A1 slot 2 ldo aligned: word k got=0000000005050505
+PASS A1 slot 2 ldo aligned: word k got=0000000006060606
+PASS A1 slot 2 ldo aligned: word k got=0000000007070707
+PASS A1 slot 2 ldo aligned: word k got=0000000008080808
+PASS A1 aligned ops: MISALIGN unchanged got=0000000000000003
+WIDE_S2: 47 passed, 0 failed
+RESULT: WIDE_S2 PASSED
+tb_wide_s2.v:86: $finish called at 206000 (1ps)
+
+### Building tb_ext_wide ###
+### Running  tb_ext_wide ###
+EXT_WIDE DUAL=0: 227 passed, 0 failed
+RESULT: EXT_WIDE PASSED
+tb_ext_wide.v:180: $finish called at 2286000 (1ps)
+
+### Building tb_ext_wide_dual ###
+### Running  tb_ext_wide_dual ###
+EXT_WIDE DUAL=1: 227 passed, 0 failed
+RESULT: EXT_WIDE PASSED
+tb_ext_wide.v:180: $finish called at 1786000 (1ps)
+
+### Building tb_wide_ends ###
+### Running  tb_wide_ends ###
+WIDE_ENDS: 88 passed, 0 failed
+RESULT: WIDE_ENDS PASSED
+tb_wide_ends.v:87: $finish called at 706000 (1ps)
+
+### Building tb_hwloop ###
+### Running  tb_hwloop ###
+PASS H1 count N: r10 = N (bare) got=1
+PASS H1 count N: r10 = N (EXT, stalls) got=1
+PASS H1 count N: r11 = N (bare) got=1
+PASS H1 count N: r11 = N (EXT, stalls) got=1
+PASS H1 count N: r12 = N (END packet) (bare) got=1
+PASS H1 count N: r12 = N (END packet) (EXT, stalls) got=1
+PASS H1 cycles 3N + 3 got=6
+PASS H1 PIU CTRL = 1 (the loop op) got=1
+PASS H1 PIU BRT = 0 (a loop-back is no branch) got=0
+PASS H1 PIU HWLOOP = N - 1 (bare) got=0
+PASS H1 PIU HWLOOP = N - 1 (EXT) got=0
+PASS H1 count N: r10 = N (bare) got=2
+PASS H1 count N: r10 = N (EXT, stalls) got=2
+PASS H1 count N: r11 = N (bare) got=2
+PASS H1 count N: r11 = N (EXT, stalls) got=2
+PASS H1 count N: r12 = N (END packet) (bare) got=2
+PASS H1 count N: r12 = N (END packet) (EXT, stalls) got=2
+PASS H1 cycles 3N + 3 got=9
+PASS H1 PIU CTRL = 1 (the loop op) got=1
+PASS H1 PIU BRT = 0 (a loop-back is no branch) got=0
+PASS H1 PIU HWLOOP = N - 1 (bare) got=1
+PASS H1 PIU HWLOOP = N - 1 (EXT) got=1
+PASS H1 count N: r10 = N (bare) got=3
+PASS H1 count N: r10 = N (EXT, stalls) got=3
+PASS H1 count N: r11 = N (bare) got=3
+PASS H1 count N: r11 = N (EXT, stalls) got=3
+PASS H1 count N: r12 = N (END packet) (bare) got=3
+PASS H1 count N: r12 = N (END packet) (EXT, stalls) got=3
+PASS H1 cycles 3N + 3 got=12
+PASS H1 PIU CTRL = 1 (the loop op) got=1
+PASS H1 PIU BRT = 0 (a loop-back is no branch) got=0
+PASS H1 PIU HWLOOP = N - 1 (bare) got=2
+PASS H1 PIU HWLOOP = N - 1 (EXT) got=2
+PASS H3 count 4100: r10 (bare) got=4100
+PASS H3 count 4100: r10 (EXT, stalls) got=4100
+PASS H3 count 4100: r11 (bare) got=4100
+PASS H3 count 4100: r11 (EXT, stalls) got=4100
+PASS H3 cycles 8205 got=8205
+PASS H3 PIU HWLOOP 4099 got=4099
+PASS H4 LC = 0 runs the body once (bare) got=1
+PASS H4 LC = 0 runs the body once (EXT, stalls) got=1
+PASS H4 cycles 4 got=4
+PASS H4 PIU HWLOOP 0 got=0
+PASS H5 1-packet body count 7 (bare) got=7
+PASS H5 1-packet body count 7 (EXT, stalls) got=7
+PASS H5 cycles 10 got=10
+PASS H5 PIU HWLOOP 6 got=6
+PASS H6 stored word (bare) got=1
+PASS H6 stored word (EXT) got=1
+PASS H6 stored word (bare) got=2
+PASS H6 stored word (EXT) got=2
+PASS H6 stored word (bare) got=3
+PASS H6 stored word (EXT) got=3
+PASS H6 stored word (bare) got=4
+PASS H6 stored word (EXT) got=4
+PASS H6 word 20 untouched (bare) got=276
+PASS H6 word 20 untouched (EXT) got=276
+PASS H6 ldw beside the stw reads the old word (bare) got=275
+PASS H6 ldw beside the stw reads the old word (EXT, stalls) got=275
+PASS H6 r25 = sum of the old words of iterations 1..3 (bare) got=819
+PASS H6 r25 = sum of the old words of iterations 1..3 (EXT, stalls) got=819
+PASS H6 r20 = 64 + 16 (bare) got=80
+PASS H6 r20 = 64 + 16 (EXT, stalls) got=80
+PASS H6 cycles 11 got=11
+PASS H7 r10 = 2 + 3 (no loop-back after the exit) (bare) got=5
+PASS H7 r10 = 2 + 3 (no loop-back after the exit) (EXT, stalls) got=5
+PASS H7 r11 = 5 (bare) got=5
+PASS H7 r11 = 5 (EXT, stalls) got=5
+PASS H8 a taken slot-0 branch ends the loop: r10 = 1 (bare) got=1
+PASS H8 a taken slot-0 branch ends the loop: r10 = 1 (EXT, stalls) got=1
+PASS H8 r11 = 1 (bare) got=1
+PASS H8 r11 = 1 (EXT, stalls) got=1
+PASS H8 r12 = 1 (bare) got=1
+PASS H8 r12 = 1 (EXT, stalls) got=1
+PASS H8b a taken slot-1 goto ends the loop: r10 = 1 (bare) got=1
+PASS H8b a taken slot-1 goto ends the loop: r10 = 1 (EXT, stalls) got=1
+PASS H8b r12 = 1 (bare) got=1
+PASS H8b r12 = 1 (EXT, stalls) got=1
+PASS H9 xnop in the END packet: 3 iterations (bare) got=3
+PASS H9 xnop in the END packet: 3 iterations (EXT, stalls) got=3
+PASS H9 cycles 12 got=12
+PASS H10 goto in the END packet wins: r10 = 1 (bare) got=1
+PASS H10 goto in the END packet wins: r10 = 1 (EXT, stalls) got=1
+PASS H10 r11 = 1 (bare) got=1
+PASS H10 r11 = 1 (EXT, stalls) got=1
+PASS H10 p4 skipped: r12 = 0 (bare) got=0
+PASS H10 p4 skipped: r12 = 0 (EXT, stalls) got=0
+PASS H10 PIU HWLOOP 0 got=0
+PASS H10 PIU BRT 1 got=1
+PASS H10 PIU CTRL 2 got=2
+PASS H11 not-taken br keeps the loop: r10 = 3 (bare) got=3
+PASS H11 not-taken br keeps the loop: r10 = 3 (EXT, stalls) got=3
+PASS H11 r11 = 3 (bare) got=3
+PASS H11 r11 = 3 (EXT, stalls) got=3
+PASS H11 r12 = 0 (bare) got=0
+PASS H11 r12 = 0 (EXT, stalls) got=0
+PASS H13 the inner loop runs 2 (bare) got=2
+PASS H13 the inner loop runs 2 (EXT, stalls) got=2
+PASS H13 the outer loop is replaced: its body once (bare) got=1
+PASS H13 the outer loop is replaced: its body once (EXT, stalls) got=1
+PASS H14 no loop-back at an END packet with a LOOP: r10 = 1 (bare) got=1
+PASS no loop-back at an END packet with a LOOP: r10 = 1 (EXT, stalls) got=1
+PASS H14 r11 = 1 (bare) got=1
+PASS H14 r11 = 1 (EXT, stalls) got=1
+PASS H14 the new loop runs 2 (bare) got=2
+PASS H14 the new loop runs 2 (EXT, stalls) got=2
+PASS H15 first loop 2 (bare) got=2
+PASS H15 first loop 2 (EXT, stalls) got=2
+PASS H15 second loop 3 (bare) got=3
+PASS H15 second loop 3 (EXT, stalls) got=3
+PASS H16 slot-1 loop inert: r10 = 1 (bare) got=1
+PASS H16 slot-1 loop inert: r10 = 1 (EXT, stalls) got=1
+PASS H16 r11 = 1 (bare) got=1
+PASS H16 r11 = 1 (EXT, stalls) got=1
+PASS H16 PIU CTRL 1 got=1
+PASS H16 a loop in slot 3 writes nothing (its rC field r13) (bare) got=5
+PASS a loop in slot 3 writes nothing (its rC field r13) (EXT, stalls) got=5
+PASS H16 a loop in slot 5 writes nothing (r14) (bare) got=6
+PASS H16 a loop in slot 5 writes nothing (r14) (EXT, stalls) got=6
+PASS H17a LC is the pending FP result (0): body once (bare) got=1
+PASS H17a LC is the pending FP result (0): body once (EXT, stalls) got=1
+PASS H17a FPSTALL 1 got=1
+PASS H17a cycles 6 got=6
+PASS H17b body once (bare) got=1
+PASS H17b body once (EXT, stalls) got=1
+PASS H17b FPSTALL 0 got=0
+PASS H17b cycles 4 got=4
+PASS H18 held END packet: 4 iterations (bare) got=4
+PASS H18 held END packet: 4 iterations (EXT, stalls) got=4
+PASS H18 r20 = 80 (bare) got=80
+PASS H18 r20 = 80 (EXT, stalls) got=80
+PASS H18 the last stored word (EXT) got=4
+PASS H18 HWLOOP 3 (EXT) got=3
+PASS H18 the END packet was held (EXT ISTALL >= 12) got=1
+TB_HWLOOP: 134 passed, 0 failed
+RESULT: HWLOOP PASSED
+tb_hwloop.v:240: $finish called at 112286000 (1ps)
 
 ### Building tb_fpx_core ###
 ### Running  tb_fpx_core ###
@@ -744,7 +1144,7 @@ PASS FP-21 the reader sees the high lane got=000000003fc00000
 PASS FP-19 pair rD = 0 writes nothing (SP kept) got=0000000000008000
 PASS FP-19 an odd pair field writes nothing (low) got=0000000011111111
 PASS FP-19 an odd pair field writes nothing (high) got=0000000022222222
-PASS FP-19 imm type 11 sub-op 0 writes nothing got=0000000033333333
+PASS FP-19 imm type 11 sub-op 3 writes nothing (0..2: cmpy.md) got=0000000033333333
 PASS FP-19 imm type 10 writes nothing (B2 dot8 later) got=0000000055555555
 PASS FP-19 the family in slot 2 writes nothing got=0000000066666666
 PASS FP-19 an odd rD field writes nothing (slot 4) got=0000000077777777
@@ -2587,7 +2987,7 @@ PASS SQ-06 pair partner r3 written in the packet is read old got=5f
 PASS SQ-06 pair partner r5 written in the packet is read old got=5f
 PASS SQ-06 the packet's ALU writes land (r3) got=0
 PASS SQ-05 odd A field writes nothing got=cafe
-PASS SQ-05 imm type 11 sub-op 0 writes nothing (r32 FP-19) got=cafe
+PASS SQ-05 imm type 11 sub-op 3 writes nothing (FP-19, cmpy.md CX-05) got=cafe
 PASS SQ-05 odd B field writes nothing got=cafe
 PASS SQ-05 slot 0 writes nothing got=cafe
 PASS SQ-05 slot 3 writes nothing got=cafe
@@ -2709,7 +3109,7 @@ tb_codex_r48_mwbr_stall.v:61: $finish called at 116000 (1ps)
 ### Running  tb_codex_r49_slot1_decode ###
 CODEX R49 SLOT1 DECODE: 19 passed, 0 failed
 RESULT: CODEX R49 SLOT1 DECODE PASSED
-tb_codex_r49_slot1_decode.v:78: $finish called at 416000 (1ps)
+tb_codex_r49_slot1_decode.v:79: $finish called at 416000 (1ps)
 
 ### Building tb_codex_brnew_edges ###
 ### Running  tb_codex_brnew_edges ###
@@ -2902,6 +3302,7 @@ ok   K5 useless = valid entries overwritten = 4
 K6 stores/loads issued 5971/9406 core1 pf=527 pfhit=434 pfkill=4 core0 pfhit=530
 RESULT: VERIFY R11 DPF PASSED
 tb_verify_r11_dpf.v:317: $finish called at 416516000 (1ps)
+### Running  tb_verify_r11_dpf4 seed 1 ###
 K6 stores/loads issued 4571/9073 core1 pf=448 pfhit=339 pfkill=27 core0 pfhit=316
 RESULT: VERIFY R11 DPF PASSED
 tb_verify_r11_dpf.v:317: $finish called at 402036000 (1ps)
@@ -2938,6 +3339,7 @@ ok   K5 useless = valid entries overwritten = 4
 K6 stores/loads issued 5955/9545 core1 pf=525 pfhit=425 pfkill=7 core0 pfhit=503
 RESULT: VERIFY R11 DPF PASSED
 tb_verify_r11_dpf.v:317: $finish called at 416576000 (1ps)
+### Running  tb_verify_r11_dpf4 seed 2 ###
 K6 stores/loads issued 4609/9271 core1 pf=493 pfhit=381 pfkill=29 core0 pfhit=336
 RESULT: VERIFY R11 DPF PASSED
 tb_verify_r11_dpf.v:317: $finish called at 402176000 (1ps)
@@ -3664,6 +4066,13 @@ RESULT: FPU PASSED
 RESULT: FMA PASSED
 RESULT: FPU CORE PASSED
 RESULT: FPU PIPE PASSED
+RESULT: K3A PASSED
+RESULT: K3B PASSED
+RESULT: WIDE_S2 PASSED
+RESULT: EXT_WIDE PASSED
+RESULT: EXT_WIDE PASSED
+RESULT: WIDE_ENDS PASSED
+RESULT: HWLOOP PASSED
 RESULT: FPX CORE PASSED
 RESULT: R27 FP HOLD PASSED (18 checks)
 RESULT: MEM2 PASSED (53 checks)

@@ -20,7 +20,7 @@ module tb_codex_piu_edges;
         // r29 (issue8.md IS8-06): the PIU takes the 8 opcodes as a vector; this bench's multiply slot (op1 / mul1,
         // the old slot 1) is the first MUL slot 4, op2 stays slot 2
         .opv({21'd0, op1, op3, op2, 7'd0, op0}), .ctrl0(ctrl0),
-        .taken0(taken0), .ctrl1(1'b0), .taken1(1'b0), .mulv({3'b000, mul1}), .fpv(4'b0000), .fpw(12'd0), .smv(4'b0000), .ld3(ld3), .st3(st3),
+        .taken0(taken0), .ctrl1(1'b0), .taken1(1'b0), .hwl(1'b0), .mulv({3'b000, mul1}), .fpv(4'b0000), .fpw(12'd0), .smv(4'b0000), .ld3(ld3), .st3(st3),
         .addr(addr), .rdata(rdata), .we(we), .wdata(wdata),
         .addr2(addr2), .rdata2(rdata2), .we2(1'b0), .wdata2(32'd0));
 
@@ -78,7 +78,12 @@ module tb_codex_piu_edges;
         addr = 6'h20; addr2 = 6'h20; #1; chk("PIU-22 FPOP readback at 0x80", rdata, 32'h0000_0F80);
         chk("PIU-22 slot-2 port FPOP readback", rdata2, 32'h0000_0F80);
         addr2 = 6'h00;
-        dut.flop = 0; dut.fpstall = 0; dut.memseq = 0; dut.fpop = 0;
+        // r34 piu.md PIU-24 (hwloop.md HL-06): HWLOOP readback at 0x8C on both ports
+        dut.hwloop = 32'h0000_0F8C;
+        addr = 6'h23; addr2 = 6'h23; #1; chk("PIU-24 HWLOOP readback at 0x8C", rdata, 32'h0000_0F8C);
+        chk("PIU-24 slot-2 port HWLOOP readback", rdata2, 32'h0000_0F8C);
+        addr2 = 6'h00;
+        dut.flop = 0; dut.fpstall = 0; dut.memseq = 0; dut.fpop = 0; dut.hwloop = 0;
         // PIU-02: every unimplemented word offset, not just 0x54, reads zero.
         for (a = 6'h21; a <= 6'h3f; a = a + 1) begin   // r32: 0x70..0x7C SLOT4..7 (IS8-06), 0x80 FPOP (PIU-22) are registers   // 0x54 MULPKT, 0x58 SEMSTALL after R10 (PIU-16/17), 0x5C SEMFAIL r10 (PIU-18), 0x60 MISALIGN r21 (PIU-19), 0x64 FLOP / 0x68 FPSTALL r27 (PIU-20/21), 0x6C MEMSEQ r28 (MEM2-05): first hole 0x70
             addr = a[5:0]; #1;

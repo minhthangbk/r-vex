@@ -143,5 +143,6 @@
 `define CTRL_RETURN 7'b0100111
 `define CTRL_RFI    7'b0101000
 `define CTRL_XNOP   7'b0101001
+`define CTRL_LOOP   7'b0101100   // r34 hwloop.md HL-01: loop $rC, END (slot 0; LC / LS / LE in rvex_core.v)
 
 `endif

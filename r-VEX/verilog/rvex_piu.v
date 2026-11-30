@@ -16,6 +16,7 @@
 //   0x64 FLOP (committed FADD / FSUB / FMUL ops, one FLOP each, 2026-11-16 r27, PIU-20, fpu.md FP-07)
 //   0x68 FPSTALL (r27, PIU-21)  0x6C MEMSEQ (cycles a packet is held between its two external accesses, r28 mem2.md MEM2-05)
 //   0x70..0x7C SLOT4..SLOT7 (r29 issue8.md IS8-06: non-NOP syllables of the committed packets in slots 4..7)
+//   0x80 FPOP (r32 PIU-22)  0x84 LDBYTES  0x88 STBYTES (r33 PIU-23)  0x8C HWLOOP (r34 PIU-24, hwloop.md HL-06: loop-backs)
 // Two window ports (r28, mem2.md MEM2-01): slot 2 and slot 3 read and write the window; two stores of one packet apply
 // in slot order (slot 3 last).
 // Events of a cycle are counted with the EN value held during that cycle;
@@ -46,6 +47,7 @@ module rvex_piu (
     input  wire        taken0,     // ... and it changes the PC
     input  wire        ctrl1,      // slot 1 holds a control op (mwbr.md MW-05, r24)
     input  wire        taken1,     // ... a slot-1 branch changed the PC (slot 0 did not)
+    input  wire        hwl,        // r34 hwloop.md HL-06: the packet is the END packet of a loop that loops back
     input  wire [3:0]  mulv,       // r29: slot 4..7 op is in the multiply range (000xxxx, not NOP)
     input  wire [3:0]  fpv,        // slot 4..7 op is an FPU op (PIU-20: not a multiply, not ALU; r31 FP-13: 4 FPUs)
     input  wire [11:0] fpw,        // r32 fpu.md FP-22: FLOPs of the slot 4..7 op (3 bits each: 1, 2 or 4)
@@ -69,6 +71,7 @@ module rvex_piu (
     // r33 BUG-426 (piu.md PIU-23, throughput.md T-06): bytes of the committed loads / stores of slots 2 and 3, the width
     // from the opcode (ldb / stb 1, ldh / sth 2, ldw / stw 4, ldd 8, ldq / stq 16, ldo 32, pft 0)
     reg [31:0] ldbytes, stbytes;
+    reg [31:0] hwloop;   // r34 piu.md PIU-24 (hwloop.md HL-06): committed loop-backs (0xFE8C)
     function [5:0] mbytes; input [6:0] op; begin
         // the MEM_* codes of rvex_defs.vh as literals: the PIU unit test compiles this file without rvex_defs.vh
         case (op)
@@ -148,6 +151,7 @@ module rvex_piu (
             6'h20: rdata = fpop;        // r32 PIU-22: 0xFE80
             6'h21: rdata = ldbytes;     // r33 PIU-23: 0xFE84
             6'h22: rdata = stbytes;     // r33 PIU-23: 0xFE88
+            6'h23: rdata = hwloop;      // r34 PIU-24: 0xFE8C
             default: rdata = 32'd0;
         endcase
     end
@@ -188,6 +192,7 @@ module rvex_piu (
             6'h20: rdata2 = fpop;       // r32 PIU-22
             6'h21: rdata2 = ldbytes;    // r33 PIU-23: 0xFE84
             6'h22: rdata2 = stbytes;    // r33 PIU-23: 0xFE88
+            6'h23: rdata2 = hwloop;     // r34 PIU-24: 0xFE8C
             default: rdata2 = 32'd0;
         endcase
     end
@@ -196,7 +201,7 @@ module rvex_piu (
         if (reset || (we && addr == 6'h00 && wdata[1]) || (we2 && addr2 == 6'h00 && wdata2[1])) begin
             cyc <= 64'd0; pkt <= 0; ops <= 0; alu <= 0; mul16 <= 0; mul32 <= 0; ld <= 0; st <= 0;
             ctl <= 0; brt <= 0; noppkt <= 0; xnop <= 0; istall <= 0; dstall <= 0; mulpkt <= 0; semstall <= 0; semfail <= 0;
-            misalign <= 0; flop <= 0; fpstall <= 0; memseq <= 0; fpop <= 0; ldbytes <= 0; stbytes <= 0;
+            misalign <= 0; flop <= 0; fpstall <= 0; memseq <= 0; fpop <= 0; ldbytes <= 0; stbytes <= 0; hwloop <= 0;
             for (k = 0; k < 8; k = k + 1) slot[k] <= 0;
         end else begin
             if (cnt) cyc <= cyc + 64'd1;
@@ -218,6 +223,7 @@ module rvex_piu (
                 stbytes <= stbytes + (st2 ? b2 : 6'd0) + (st3 ? b3 : 6'd0);
                 ctl   <= ctl + ctrl0 + ctrl1;
                 brt   <= brt + (taken0 | taken1);
+                hwloop <= hwloop + hwl;   // PIU-24: a loop-back is no BRT (no control op changed the PC)
                 if (nz == 8'd0) noppkt <= noppkt + 1;
                 if (md != 4'd0) mulpkt <= mulpkt + 1;
                 semfail <= semfail + semfail3 + semfail2;

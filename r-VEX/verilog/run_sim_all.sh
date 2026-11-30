@@ -21,6 +21,7 @@
 #   tb_cmpbr      compare to BR with an immediate (reviews/contracts/cmpbr.md)
 #   tb_brnew      brn/brfn: branch on the BR written in its own packet (reviews/contracts/brnew.md)
 #   tb_mwbr       two branches in one packet: slot-1 branch unit (reviews/contracts/mwbr.md, r24)
+#   tb_hwloop     hardware loop: loop $rC, END on the bare and the stalled EXT core (reviews/contracts/hwloop.md, r34)
 #   tb_coherence  constrained-random MSI L1D/bus/L2 vs golden memory (4 seeds; + 6 seeds with DPF = 4)
 #   tb_l1i_pf / tb_l1d_pf  cache prefetch, directed (reviews/contracts/prefetch.md)
 #   tb_bus_lat    r12 bus latency / write buffers, directed timing (reviews/contracts/bus.md); tb_coherence_bus
@@ -83,6 +84,7 @@ run tb_wide_s2           "$CORE"                               tb_wide_s2.v    #
 run tb_ext_wide          "$CORE"                               tb_ext_wide.v   -DDUAL=0   # r33 5a gate 3 F1: EXT D-port guard copies
 run tb_ext_wide_dual     "$CORE"                               tb_ext_wide.v   -DDUAL=1   # r33 5a gate 3 F2: DUAL_D port-2 stq arms
 run tb_wide_ends         "$CORE"                               tb_wide_ends.v  # r33 5a gate 3 F3 / F4: word-0 I/O end, PIU-23 widths
+run tb_hwloop            "$CORE"                               tb_hwloop.v     # r34 hwloop.md HL-01..03 / HL-06 / HL-08 / HL-09: hardware loop
 run tb_fpx_core          "$CORE"                               tb_fpx_core.v   # r32 fpu.md FP-17..FP-22: FMA, pair, cross-lane
 run tb_r27_fp_hold       "$CORE"                               tb_r27_fp_hold.v
 run tb_mem2             "$CORE"                               tb_mem2.v

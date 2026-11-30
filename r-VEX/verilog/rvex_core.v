@@ -571,6 +571,18 @@ module rvex_core #(
     wire c1_taken = slot1_is_br && c1_cond && !slot0_redirect;
     wire [PC_W-1:0] c1_target = syl1[5+PC_W-1:5];
 
+    // ---- hardware loop (slot 0), reviews/contracts/hwloop.md (round r34 K4a) ----
+    // HL-01: `loop $rC, END` (0x2C) loads LC = GR[syl[22:17]], LS = PC + 1, LE = syl[16:5] at its commit; HL-02: the packet
+    // at LE with LC > 1 decrements LC and the next PC is LS (LC <= 1: it falls through and LC stays, "no loop"); HL-03: a
+    // taken redirect of slot 0 or 1 clears LC; HL-08: a LOOP while a loop is active replaces it; HL-09: only a commit
+    reg  [31:0]     lp_c;
+    reg  [PC_W-1:0] lp_s, lp_e;
+    wire lp_op    = op0 == `CTRL_LOOP;
+    wire lp_redir = c_taken || c1_taken;
+    wire lp_at    = pc == lp_e && !lp_op && !lp_redir;
+    wire lp_back  = lp_at && lp_c > 32'd1;
+    wire [PC_W-1:0] pc_seq = lp_back ? lp_s : pc + 1'b1;   // the next PC of a packet that does not redirect
+
     // ---- per-slot GR result select (ALU vs MUL) ----
     // r29 (IS8-01): slots 1-3 have only the ALU (and MEM in 2-3); MUL / SIMD16 in 4-7, FPU in 4-5
     wire [31:0] res1 = alu1_r;
@@ -615,7 +627,7 @@ module rvex_core #(
     // FP-19: the defined forms of the FP family (imm type 01 sub-ops 0..7, imm type 11 sub-ops 4..6)
     function fpx_def; input [1:0] imt; input [2:0] sub; begin
         fpx_def = imt == 2'b01 || (imt == 2'b11 && sub >= 3'd4 && sub <= 3'd6); end endfunction
-    function fhit; input [5:0] d; input [31:0] s; input pair; reg lq, sq, fp, qd, od, im, co, ap; begin
+    function fhit; input [5:0] d; input [31:0] s; input pair; reg lq, sq, fp, qd, od, im, co, ap, lo; begin
         // Codex R59-02 / R60-01 (FP-14): every field matches by its own width: a pair field by pair, a quad field by quad, a
         // scalar field exactly (the rD of dot4 / dot8 / scalar fmadd, the base of ldq / ldo); an undefined 0x0F form exactly
         lq = pair && (s[31:25] == `MEM_LDQ || s[31:25] == `MEM_STQ);   // LQ-01 / SQS-01: pairs [22:18] / [10:6], base [16:11]
@@ -634,6 +646,7 @@ module rvex_core #(
               (s[24:23] == `SHORT_IMM || is_brimm(s[31:25], s[24:23]))) ||
              (s[31:25] >= `MEM_LDW && s[31:25] <= `MEM_PFT);
         co = s[31:25] >= `CTRL_GOTO && s[31:25] <= `CTRL_RFI;
+        lo = s[31:25] == `CTRL_LOOP;   // r34 hwloop.md HL-01: a loop reads rC [22:17]; syl[16:5] is END, no register
         ap = s[31:25] == `ALU_ASRPK && s[24:23] == `SHORT_IMM;   // r33 K3a AP-05: asrpk reads the pair rA, rA + 1 (every slot);
         // r33 K3b PK-01: imm type 00 (the packed-16 family) reads rA [16:11] and rB [10:5] exactly (the default term)
         fhit = od ? (s[22:19] == d[5:2] || s[16:11] == d || s[10:7] == d[5:2])
@@ -643,6 +656,7 @@ module rvex_core #(
              : fp ? (s[22:18] == d[5:1] || s[16:12] == d[5:1] || s[10:6] == d[5:1])
              : ap ? (s[22:17] == d || s[16:12] == d[5:1])
              : co ? (s[22:17] == d)
+             : lo ? (s[22:17] == d)
              : im ? (s[22:17] == d || s[16:11] == d)
                   : (s[22:17] == d || s[16:11] == d || s[10:5] == d); end endfunction
     // every signal the match reads is an argument (a continuous assignment re-evaluates on its operands only)
@@ -678,6 +692,17 @@ module rvex_core #(
     // ---- performance indicator unit ----
     wire   active  = running && !done;
     assign commit  = issue && !dstall && !memseq;
+    // hwloop.md HL-09: the loop state changes only at a commit (a held LOOP or END packet changes nothing)
+    always @(posedge clk) begin
+        if (reset) begin
+            lp_c <= 32'd0; lp_s <= {PC_W{1'b0}}; lp_e <= {PC_W{1'b0}};
+        end else if (commit) begin
+            if (lp_op) begin
+                lp_c <= gr[dst0]; lp_s <= pc + 1'b1; lp_e <= off0[PC_W-1:0];   // HL-01 / HL-08
+            end else if (lp_redir) lp_c <= 32'd0;                               // HL-03
+            else if (lp_back) lp_c <= lp_c - 32'd1;                            // HL-02
+        end
+    end
     rvex_piu u_piu(.clk(clk), .reset(reset),
         .active(active), .commit(commit), .xnop_c(active && stall_cnt != 0), .fpstall_c(fp_wait),
         .istall_c(active && stall_cnt == 0 && fstall), .dstall_c(dstall),
@@ -685,6 +710,7 @@ module rvex_core #(
         .opv({op7, op6, op5, op4, op3, op2, op1, op0}),
         .ctrl0(slot0_is_ctrl), .taken0(slot0_is_ctrl && c_taken && !c_xnop),
         .ctrl1(slot1_is_ctrl), .taken1(c1_taken),   // mwbr.md MW-05
+        .hwl(lp_back),                               // r34 hwloop.md HL-06 / piu.md PIU-24: a loop-back (counted at commit)
         // r29 (IS8-06): the MUL / SIMD slots 4-7 and the FPU slots 4-5
         .mulv({is_mul(op7), is_mul(op6), is_mul(op5), is_mul(op4)}),
         .fpv({is_fpu(op7) || fx7, is_fpu(op6) || fx6, is_fpu(op5) || fx5, is_fpu(op4) || fx4}),   // PIU-20 / r32 PIU-22 FPOP
@@ -884,13 +910,13 @@ module rvex_core #(
                     seq_k <= 4'd0;                          // MEM2-04: the next packet starts with its first access
                     if (slot0_is_ctrl && c_xnop) begin
                         stall_cnt <= c_xnop_n;              // NEW: XNOP stall n cycles
-                        pc <= pc + 1'b1;
+                        pc <= pc_seq;                       // hwloop.md HL-02: an XNOP in the END packet loops back
                     end else if (slot0_is_ctrl && c_taken) begin
                         pc <= c_pc_goto;                    // branch / call / return
                     end else if (c1_taken) begin
                         pc <= c1_target;                    // MW-02: slot-1 branch (slot 0 did not redirect)
                     end else begin
-                        pc <= pc + 1'b1;
+                        pc <= pc_seq;                       // hwloop.md HL-02: LS after the END packet of an active loop
                     end
                 end
             end
