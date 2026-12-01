@@ -21,9 +21,10 @@
 //   H17 FP-14: a pending fadd to rC holds the LOOP one cycle and LC is the FP result; a pending fadd to the GR
 //       that the END field's bits [10:5] name holds nothing                                                (HL-01)
 //   H18 the END packet held by the I and D ports on every fetch: count 4 still runs 4 times                (HL-09)
+//   H19 a LOOP with imm type 01 / 11 runs as with 00 (syl[24:23] is not decoded, as for every control op)  (HL-01)
 // Mutants (mutate.py): HL-M1 (H1), HL-M2 (timeout), HL-M3 (H1), HL-M4 (H8), HL-M5 (timeout), HL-M6 (H18, dut1),
 // HL-M7 (H6 dut1: the MEMSEQ hold of the END packet), HL-M8 (H1), HL-M9 (H1 PIU), HL-M10 (H17b), HL-M11 (H17a),
-// HL-M12 (H13), HL-M14 (H8b), HL-M15 (H9), HL-M16 (H1).
+// HL-M12 (H13), HL-M14 (H8b), HL-M15 (H9), HL-M16 (H1), HL-M30 (H19).
 `timescale 1ns/1ps
 `include "rvex_defs.vh"
 
@@ -234,6 +235,15 @@ module tb_hwloop;
         chk2("H18 held END packet: 4 iterations", 10, 4); chk2("H18 r20 = 80", 20, 80);
         chk("H18 the last stored word (EXT)", dm1[19], 4); chk("H18 HWLOOP 3 (EXT)", dut1.u_piu.hwloop, 3);
         chk("H18 the END packet was held (EXT ISTALL >= 12)", dut1.u_piu.istall >= 12, 1);
+
+        // H19 (r34 Codex R63-01, hwloop.md Interface): the control unit does not decode syl[24:23] (goto / call / br /
+        // return neither), so a LOOP with imm type 01 or 11 loads the loop state as with 00
+        for (n = 1; n <= 3; n = n + 2) begin
+            clear;
+            P(0, 0, addi(5, 0, 4)); P(1, 0, loopi(5, 2) | (n << 23)); P(2, 0, addi(10, 10, 1)); STOPAT(3);
+            go(2000);
+            chk2("H19 LOOP imm type 01 / 11 runs as 00: count 4", 10, 4); chk("H19 PIU HWLOOP 3", dut0.u_piu.hwloop, 3);
+        end
 
         $display("TB_HWLOOP: %0d passed, %0d failed", pass, fail);
         if (fail == 0) $display("RESULT: HWLOOP PASSED"); else $display("RESULT: HWLOOP FAILED");
