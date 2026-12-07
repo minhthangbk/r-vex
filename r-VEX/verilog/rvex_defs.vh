@@ -39,7 +39,7 @@
 
 // ---- ALU opcodes ----
 `define ALU_ADD     7'b1000001
-`define ALU_ASRPK   7'b1000010   // r33 K3a asrpk.md AP-01: two arithmetic shifts of a GR pair, packed to 16-bit halves
+`define ALU_ASRPK   7'b1000010   // r33 K3a asrpk.md AP-01: two arithmetic shifts of a GR pair, packed to 16-bit halves (imm type 00: pk16.md, 10: cpair.md)
 `define ALU_AND     7'b1000011
 `define ALU_ANDC    7'b1000100
 `define ALU_MAX     7'b1000101

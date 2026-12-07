@@ -53,6 +53,7 @@ module rvex_core #(
     parameter DUAL_D   = 0,    // r28 (mem2.md MEM2-10): second data port d2_* to a dual-port L1D (hit only)
     parameter SIMD16   = 1,    // r28 (simd16.md): dual 16x16 MAC ops in the MUL slots (4-7 since r29); 0 = codes undefined (write nothing)
     parameter STO      = 1,    // r36 (sto.md): 256-bit store-only units in slots 0 / 1 (sto, opcode 0x10); 0 = code undefined (writes nothing)
+    parameter CPAIR    = 1,    // r36 (cpair.md): hadd2p / hsub2p on GR pairs in every slot (0x42 imm type 10); 0 = code undefined (writes nothing)
     parameter SIMD4    = 1,    // r30 (simd4.md): 4-lane SIMD16 op 0x0F on GR pairs in slots 4-7; 0 = code undefined (writes nothing)
     parameter FPU      = 1     // r27 (fpu.md): binary32 FADD/FSUB/FMUL in slots 4-5 since r29; 0 = no FPU (codes 12..14 undefined: write nothing, BUG-320)
 ) (
@@ -325,6 +326,29 @@ module rvex_core #(
         assign fpu4_r = 32'd0; assign fpu5_r = 32'd0; assign fpu4_v = 1'b0; assign fpu5_v = 1'b0;
         assign fpu6_r = 32'd0; assign fpu7_r = 32'd0; assign fpu6_v = 1'b0; assign fpu7_v = 1'b0;
     end endgenerate
+
+    // ---- complex pair ALU ops (r36 B4, reviews/contracts/cpair.md CP-01..04): 0x42 imm type 10, in every slot ----
+    // hadd2p (sub-op syl[4:2] = 0) / hsub2p (1): rD = 2 x syl[22:18], rA = 2 x syl[16:12], rB = 2 x syl[10:6]; the pk16
+    // hadd2 / hsub2 of GR[rA], GR[rB] -> GR[rD] and of GR[rA + 1], GR[rB + 1] -> GR[rD + 1]; an odd field, another
+    // sub-op or CPAIR = 0 writes nothing
+    function cp_ok; input [31:0] s; begin
+        cp_ok = (CPAIR != 0) && s[31:25] == `ALU_ASRPK && s[24:23] == 2'b10 && s[4:3] == 2'b00 && !s[17] && !s[11] && !s[5]; end endfunction
+    wire        cp0  = cp_ok(syl0);
+    wire        cp1  = cp_ok(syl1);
+    wire        cp2  = cp_ok(syl2);
+    wire        cp3  = cp_ok(syl3);
+    wire        cp4  = cp_ok(syl4);
+    wire        cp5  = cp_ok(syl5);
+    wire        cp6  = cp_ok(syl6);
+    wire        cp7  = cp_ok(syl7);
+    wire [31:0] cpl0 = pk16_r(gr[{syl0[16:12], 1'b0}], gr[{syl0[10:6], 1'b0}], {2'b01, syl0[2]}), cph0 = pk16_r(gr[{syl0[16:12], 1'b1}], gr[{syl0[10:6], 1'b1}], {2'b01, syl0[2]});
+    wire [31:0] cpl1 = pk16_r(gr[{syl1[16:12], 1'b0}], gr[{syl1[10:6], 1'b0}], {2'b01, syl1[2]}), cph1 = pk16_r(gr[{syl1[16:12], 1'b1}], gr[{syl1[10:6], 1'b1}], {2'b01, syl1[2]});
+    wire [31:0] cpl2 = pk16_r(gr[{syl2[16:12], 1'b0}], gr[{syl2[10:6], 1'b0}], {2'b01, syl2[2]}), cph2 = pk16_r(gr[{syl2[16:12], 1'b1}], gr[{syl2[10:6], 1'b1}], {2'b01, syl2[2]});
+    wire [31:0] cpl3 = pk16_r(gr[{syl3[16:12], 1'b0}], gr[{syl3[10:6], 1'b0}], {2'b01, syl3[2]}), cph3 = pk16_r(gr[{syl3[16:12], 1'b1}], gr[{syl3[10:6], 1'b1}], {2'b01, syl3[2]});
+    wire [31:0] cpl4 = pk16_r(gr[{syl4[16:12], 1'b0}], gr[{syl4[10:6], 1'b0}], {2'b01, syl4[2]}), cph4 = pk16_r(gr[{syl4[16:12], 1'b1}], gr[{syl4[10:6], 1'b1}], {2'b01, syl4[2]});
+    wire [31:0] cpl5 = pk16_r(gr[{syl5[16:12], 1'b0}], gr[{syl5[10:6], 1'b0}], {2'b01, syl5[2]}), cph5 = pk16_r(gr[{syl5[16:12], 1'b1}], gr[{syl5[10:6], 1'b1}], {2'b01, syl5[2]});
+    wire [31:0] cpl6 = pk16_r(gr[{syl6[16:12], 1'b0}], gr[{syl6[10:6], 1'b0}], {2'b01, syl6[2]}), cph6 = pk16_r(gr[{syl6[16:12], 1'b1}], gr[{syl6[10:6], 1'b1}], {2'b01, syl6[2]});
+    wire [31:0] cpl7 = pk16_r(gr[{syl7[16:12], 1'b0}], gr[{syl7[10:6], 1'b0}], {2'b01, syl7[2]}), cph7 = pk16_r(gr[{syl7[16:12], 1'b1}], gr[{syl7[10:6], 1'b1}], {2'b01, syl7[2]});
 
     // ---- 64-bit loads (r29 B2, reviews/contracts/ldd.md): ldd in slot 2 / 3, encoding E2 ----
     // dst1 = syl[22:17], base = syl[16:11], dst2 = syl[10:5], offset = {syl[24:23], syl[4:2]} x 4 (LDD-01)
@@ -712,6 +736,8 @@ module rvex_core #(
              : im ? (s[22:17] == d || s[16:11] == d)
                   : (s[22:17] == d || s[16:11] == d || s[10:5] == d);
         // r36 sto.md ST-09: an sto of slot 0 / 1 (pair = 0) reads the quads [22:19] / [10:7] and the base [16:11]
+        // r36 cpair.md CP-05: a pair op names three pairs (every slot)
+        if (cp_ok(s)) fhit = (s[22:18] == d[5:1] || s[16:12] == d[5:1] || s[10:6] == d[5:1]);
         if (!pair && STO != 0 && s[31:25] == `MEM_STO) fhit = (s[22:19] == d[5:2] || s[16:11] == d || s[10:7] == d[5:2]); end endfunction
     // every signal the match reads is an argument (a continuous assignment re-evaluates on its operands only)
     function fdep; input [5:0] d; input [255:0] pk; input c0; begin
@@ -848,6 +874,7 @@ module rvex_core #(
                     end else if (op0 != `OP_NOP && alu0_v && dst0 != 6'd0) begin
                         gr[dst0] <= alu0_r;
                     end
+                    if (cp0) begin gr[dst0] <= cpl0; gr[{syl0[22:18], 1'b1}] <= cph0; end   // cpair.md CP-02
 
                     //--------------- writeback slot 1 ---------------
                     if (slot1_inert) begin end              // MW-04: a slot-1 control op or STOP writes no GR / BR
@@ -857,6 +884,7 @@ module rvex_core #(
                         if (dst1 != 6'd0) gr[dst1] <= alu1_r; br[dbr1] <= alu1_c;
                     end else if (is_cmp(op1) && dst1 == 6'd0) br[dbr1] <= alu1_r[0];
                     else if (op1 != `OP_NOP && val1 && dst1 != 6'd0) gr[dst1] <= res1;
+                    if (cp1) begin gr[dst1] <= cpl1; gr[{syl1[22:18], 1'b1}] <= cph1; end   // cpair.md CP-02
 
                     //--------------- sto.md ST-02 / ST-05: slot 0's sto, then slot 1's (bare; EXT: the write accesses) ---------------
                     if (sto_ok0 && !EXT_DMEM) begin
@@ -912,6 +940,7 @@ module rvex_core #(
                         if (dst2 != 6'd0) gr[dst2] <= alu2_r; br[dbr2] <= alu2_c;
                     end else if (is_cmp(op2) && dst2 == 6'd0) br[dbr2] <= alu2_r[0];
                     else if (op2 != `OP_NOP && val2 && dst2 != 6'd0) gr[dst2] <= res2;
+                    if (cp2) begin gr[dst2] <= cpl2; gr[{syl2[22:18], 1'b1}] <= cph2; end   // cpair.md CP-02
 
                     //--------------- writeback slot 3 (ALU or MEM) ---------------
                     if (op3[6:4] == 3'b001) begin           // MEM range
@@ -946,6 +975,7 @@ module rvex_core #(
                         if (dst3 != 6'd0) gr[dst3] <= alu3_r; br[dbr3] <= alu3_c;
                     end else if (is_cmp(op3) && dst3 == 6'd0) br[dbr3] <= alu3_r[0];
                     else if (op3 != `OP_NOP && alu3_v && dst3 != 6'd0) gr[dst3] <= alu3_r;
+                    if (cp3) begin gr[dst3] <= cpl3; gr[{syl3[22:18], 1'b1}] <= cph3; end   // cpair.md CP-02
 
                     //--------------- writeback slots 4..7 (ALU / MUL / SIMD16; FPU 4-5), r29 IS8-01 ---------------
                     if (op4 == `ALU_MTB) br[dbr4] <= alu4_c;
@@ -954,24 +984,28 @@ module rvex_core #(
                         if (dst4 != 6'd0) gr[dst4] <= alu4_r; br[dbr4] <= alu4_c;
                     end else if (is_cmp(op4) && dst4 == 6'd0) br[dbr4] <= alu4_r[0];
                     else if (op4 != `OP_NOP && val4 && dst4 != 6'd0) gr[dst4] <= res4;
+                    if (cp4) begin gr[dst4] <= cpl4; gr[{syl4[22:18], 1'b1}] <= cph4; end   // cpair.md CP-02
                     if (op5 == `ALU_MTB) br[dbr5] <= alu5_c;
                     else if (bi5) br[syl5[19:17]] <= alu5_r[0];
                     else if (is_addcg_divs(op5)) begin
                         if (dst5 != 6'd0) gr[dst5] <= alu5_r; br[dbr5] <= alu5_c;
                     end else if (is_cmp(op5) && dst5 == 6'd0) br[dbr5] <= alu5_r[0];
                     else if (op5 != `OP_NOP && val5 && dst5 != 6'd0) gr[dst5] <= res5;
+                    if (cp5) begin gr[dst5] <= cpl5; gr[{syl5[22:18], 1'b1}] <= cph5; end   // cpair.md CP-02
                     if (op6 == `ALU_MTB) br[dbr6] <= alu6_c;
                     else if (bi6) br[syl6[19:17]] <= alu6_r[0];
                     else if (is_addcg_divs(op6)) begin
                         if (dst6 != 6'd0) gr[dst6] <= alu6_r; br[dbr6] <= alu6_c;
                     end else if (is_cmp(op6) && dst6 == 6'd0) br[dbr6] <= alu6_r[0];
                     else if (op6 != `OP_NOP && val6 && dst6 != 6'd0) gr[dst6] <= res6;
+                    if (cp6) begin gr[dst6] <= cpl6; gr[{syl6[22:18], 1'b1}] <= cph6; end   // cpair.md CP-02
                     if (op7 == `ALU_MTB) br[dbr7] <= alu7_c;
                     else if (bi7) br[syl7[19:17]] <= alu7_r[0];
                     else if (is_addcg_divs(op7)) begin
                         if (dst7 != 6'd0) gr[dst7] <= alu7_r; br[dbr7] <= alu7_c;
                     end else if (is_cmp(op7) && dst7 == 6'd0) br[dbr7] <= alu7_r[0];
                     else if (op7 != `OP_NOP && val7 && dst7 != 6'd0) gr[dst7] <= res7;
+                    if (cp7) begin gr[dst7] <= cpl7; gr[{syl7[22:18], 1'b1}] <= cph7; end   // cpair.md CP-02
 
                     //--------------- PC / stall update ---------------
                     // FP-13: this packet's FP ops write at the next edge (FP-M14 mutant point: their destinations)
@@ -985,6 +1019,10 @@ module rvex_core #(
                     fpp_h6 <= fxp6 && dst6 != 6'd0 && !(gw7 && dst7 == (dst6 | 6'd1));
                     fpp_h7 <= fxp7 && dst7 != 6'd0;
                     fpp_x4 <= fx4; fpp_x5 <= fx5; fpp_x6 <= fx6; fpp_x7 <= fx7;
+                    // cpair.md CP-06 (FP-17): a pair op of a higher slot drops the pending FP halves its pair holds
+                    if ((cp5 && syl5[22:18] == syl4[22:18]) || (cp6 && syl6[22:18] == syl4[22:18]) || (cp7 && syl7[22:18] == syl4[22:18])) begin fpp_v4 <= 1'b0; fpp_h4 <= 1'b0; end
+                    if ((cp6 && syl6[22:18] == syl5[22:18]) || (cp7 && syl7[22:18] == syl5[22:18])) begin fpp_v5 <= 1'b0; fpp_h5 <= 1'b0; end
+                    if ((cp7 && syl7[22:18] == syl6[22:18])) begin fpp_v6 <= 1'b0; fpp_h6 <= 1'b0; end
                     seq_k <= 5'd0;                          // MEM2-04: the next packet starts with its first access
                     if (slot0_is_ctrl && c_xnop) begin
                         stall_cnt <= c_xnop_n;              // NEW: XNOP stall n cycles
