@@ -53,6 +53,8 @@ module rvex_piu (
     input  wire [11:0] fpw,        // r32 fpu.md FP-22: FLOPs of the slot 4..7 op (3 bits each: 1, 2 or 4)
     input  wire [3:0]  smv,        // r28 (simd16.md SM-06): slot 4..7 op is a SIMD16 dual MAC (one MUL16 op each)
     input  wire        ld3, st3,   // slot 3 op is a load / a store
+    input  wire [1:0]  st01,       // r36 sto.md ST-08: slot 1 / 0 op is an sto (one ST of 32 bytes)
+    input  wire [1:0]  misal01,    // ... and it is misaligned (MISALIGN)
     input  wire        ld2, st2,   // r28 (MEM2-05): slot 2 op is a load / a store
     // register port (slot 3)
     input  wire [7:2]  addr,       // word offset in the window
@@ -108,7 +110,7 @@ module rvex_piu (
     wire [2:0] n_md  = md[0] + md[1] + md[2] + md[3];
     wire [2:0] n_fp  = fpv[0] + fpv[1] + fpv[2] + fpv[3];
     wire [4:0] n_flop = fpw[2:0] + fpw[5:3] + fpw[8:6] + fpw[11:9];   // r32 FP-22
-    wire [3:0] n_alu = n_ops - n_md - n_fp - ld3 - st3 - ld2 - st2 - ctrl0 - ctrl1;
+    wire [3:0] n_alu = n_ops - n_md - n_fp - ld3 - st3 - ld2 - st2 - st01[0] - st01[1] - ctrl0 - ctrl1;
     wire       cnt = active && en;
     wire       cpk = cnt && commit;
 
@@ -218,16 +220,16 @@ module rvex_piu (
                 mul16 <= mul16 + n_m16;
                 mul32 <= mul32 + n_m32;
                 ld    <= ld + ld3 + ld2;
-                st    <= st + st3 + st2;
+                st    <= st + st3 + st2 + st01[0] + st01[1];
                 ldbytes <= ldbytes + (ld2 ? b2 : 6'd0) + (ld3 ? b3 : 6'd0);   // PIU-23
-                stbytes <= stbytes + (st2 ? b2 : 6'd0) + (st3 ? b3 : 6'd0);
+                stbytes <= stbytes + (st2 ? b2 : 6'd0) + (st3 ? b3 : 6'd0) + (st01[0] ? 6'd32 : 6'd0) + (st01[1] ? 6'd32 : 6'd0);
                 ctl   <= ctl + ctrl0 + ctrl1;
                 brt   <= brt + (taken0 | taken1);
                 hwloop <= hwloop + hwl;   // PIU-24: a loop-back is no BRT (no control op changed the PC)
                 if (nz == 8'd0) noppkt <= noppkt + 1;
                 if (md != 4'd0) mulpkt <= mulpkt + 1;
                 semfail <= semfail + semfail3 + semfail2;
-                misalign <= misalign + misal3 + misal2;
+                misalign <= misalign + misal3 + misal2 + misal01[0] + misal01[1];
                 flop  <= flop + n_flop;    // r32 FP-22: weighted (PIU-20 was the op count)
                 fpop  <= fpop + n_fp;      // r32 PIU-22: FP ops (the OPS identity PIU-12 uses FPOP)
                 for (k = 0; k < 8; k = k + 1) if (nz[k]) slot[k] <= slot[k] + 1;

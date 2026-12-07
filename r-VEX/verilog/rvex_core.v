@@ -52,6 +52,7 @@ module rvex_core #(
     parameter PIU      = 1,
     parameter DUAL_D   = 0,    // r28 (mem2.md MEM2-10): second data port d2_* to a dual-port L1D (hit only)
     parameter SIMD16   = 1,    // r28 (simd16.md): dual 16x16 MAC ops in the MUL slots (4-7 since r29); 0 = codes undefined (write nothing)
+    parameter STO      = 1,    // r36 (sto.md): 256-bit store-only units in slots 0 / 1 (sto, opcode 0x10); 0 = code undefined (writes nothing)
     parameter SIMD4    = 1,    // r30 (simd4.md): 4-lane SIMD16 op 0x0F on GR pairs in slots 4-7; 0 = code undefined (writes nothing)
     parameter FPU      = 1     // r27 (fpu.md): binary32 FADD/FSUB/FMUL in slots 4-5 since r29; 0 = no FPU (codes 12..14 undefined: write nothing, BUG-320)
 ) (
@@ -392,6 +393,34 @@ module rvex_core #(
     wire [31:0] sq3a0 = gr[qa3], sq3a1 = gr[qa3 | 6'd1], sq3b0 = gr[qb3], sq3b1 = gr[qb3 | 6'd1];
     wire [31:0] sq2a0 = gr[qa2], sq2a1 = gr[qa2 | 6'd1], sq2b0 = gr[qb2], sq2b1 = gr[qb2 | 6'd1];
 
+    // ---- 256-bit stores (r36 B1, reviews/contracts/sto.md): two store-only units, sto in slot 0 / 1 (opcode 0x10) ----
+    // the ldo template: data quad A = 4 x syl[22:19] (words 0..3), base syl[16:11], data quad B = 4 x syl[10:7] (words
+    // 4..7), offset = sext({syl[24:23], syl[18:17], syl[6:2]}) x 4 (ST-01); ea word aligned and no word in the I/O page:
+    // M[ea + 4k] = A0..A3, B0..B3, else nothing is written (ST-02..04). ST-05: the packet's stores apply in slot order
+    // 0, 1, 2, 3 and its loads read the old words. STO = 0: opcode 0x10 is undefined in every slot (writes nothing)
+    wire        sto0     = (STO != 0) && (op0 == `MEM_STO);
+    wire        sto1     = (STO != 0) && (op1 == `MEM_STO);
+    wire [31:0] sto_ea0  = gr_r1_0 + {{21{syl0[24]}}, syl0[24:23], syl0[18:17], syl0[6:2], 2'b00};
+    wire [31:0] sto_ea1  = gr_r1_1 + {{21{syl1[24]}}, syl1[24:23], syl1[18:17], syl1[6:2], 2'b00};
+    wire        sto_io0  = io8(sto_ea0);                          // ST-04
+    wire        sto_io1  = io8(sto_ea1);
+    wire        sto_mis0 = (sto_ea0[1:0] != 2'b00);               // ST-03
+    wire        sto_mis1 = (sto_ea1[1:0] != 2'b00);
+    wire        sto_ok0  = sto0 && !sto_io0 && !sto_mis0;         // ST-02
+    wire        sto_ok1  = sto1 && !sto_io1 && !sto_mis1;
+    wire [DMEM_AW-3:0] sto_wa0 = sto_ea0[DMEM_AW-1:2];
+    wire [DMEM_AW-3:0] sto_wa1 = sto_ea1[DMEM_AW-1:2];
+    wire [5:0]  ta0 = {syl0[22:19], 2'b00}, tb0 = {syl0[10:7], 2'b00};
+    wire [5:0]  ta1 = {syl1[22:19], 2'b00}, tb1 = {syl1[10:7], 2'b00};
+    wire [255:0] std0 = {gr[tb0 | 6'd3], gr[tb0 | 6'd2], gr[tb0 | 6'd1], gr[tb0], gr[ta0 | 6'd3], gr[ta0 | 6'd2], gr[ta0 | 6'd1], gr[ta0]};   // word k at [32k +: 32]
+    wire [255:0] std1 = {gr[tb1 | 6'd3], gr[tb1 | 6'd2], gr[tb1 | 6'd1], gr[tb1], gr[ta1 | 6'd3], gr[ta1 | 6'd2], gr[ta1 | 6'd1], gr[ta1]};
+    // ST-06: the word a slot-2 / slot-3 store of the same packet merges into (bare core): slot 1's sto, else slot 0's
+    // ({hit, word}; every signal it reads is an argument)
+    function [32:0] stfw; input [DMEM_AW-3:0] wa, a0, a1; input v0, v1; input [255:0] d0, d1; reg [DMEM_AW-3:0] x0, x1; begin
+        x0 = wa - a0; x1 = wa - a1;
+        stfw = (v1 && x1 < 8) ? {1'b1, d1[32 * x1[2:0] +: 32]} :
+               (v0 && x0 < 8) ? {1'b1, d0[32 * x0[2:0] +: 32]} : 33'd0; end endfunction
+
     // ---- memory unit (slot 3) ----
     wire [31:0] mem_ea        = gr_r1_3 + {23'b0, syl3[10:2]};
     wire [DMEM_AW-1:0] dmem_byte_addr = mem_ea[DMEM_AW-1:0];
@@ -445,14 +474,34 @@ module rvex_core #(
     wire ext3 = x3a;
     wire first3 = (mem2_is_store || stq2) && (mem_is_load || ldd3 || ldq3 || ldo3);  // the slot-3 load (ldd, ldq, ldo) goes first (SQS-05: before a slot-2 stq too)
     wire [4:0] nacc = n2 + n3;                            // external accesses of the packet
-    reg  [3:0] seq_k;
-    wire seq_ph = (seq_k != 4'd0);                        // r28 name (tb_mem2): the first access completed
-    reg [31:0] sv0, sv1, sv2, sv3, sv4, sv5, sv6, sv7, sv8, sv9, sv10, sv11, sv12, sv13, sv14;
-    wire [479:0] svv = {sv14, sv13, sv12, sv11, sv10, sv9, sv8, sv7, sv6, sv5, sv4, sv3, sv2, sv1, sv0};
+    // r36 sto.md ST-07: an sto is eight write accesses; the order of a packet is the slot-2 / 3 loads, slot 0's sto, slot
+    // 1's sto, the slot-2 / 3 stores (up to 32 accesses). q0 / q1 = the accesses on port 1 / 2 in that order; k0 / k1
+    // below = their index among the slot-2 / 3 accesses (the r32 order; 31 for a word of an sto), so the kept words
+    // sv0..sv15 and the slot-2 / 3 arms read as before; a packet without sto runs the r35 sequence cycle for cycle
+    wire [5:0] ns0  = (EXT_DMEM && sto_ok0) ? 6'd8 : 6'd0;
+    wire [5:0] ns1  = (EXT_DMEM && sto_ok1) ? 6'd8 : 6'd0;
+    wire [5:0] nst  = ns0 + ns1;
+    wire [5:0] nld  = ((mem2_is_store || stq2) ? 6'd0 : {1'b0, n2}) + ((mem_is_store || stq3) ? 6'd0 : {1'b0, n3});   // accesses before the first sto word
+    wire [5:0] ntot = {1'b0, nacc} + nst;                 // external accesses of the packet
+    reg  [4:0] seq_k;
+    wire [5:0] q0   = {1'b0, seq_k};
+    wire [5:0] q1   = q0 + 6'd1;
+    wire       curs = (q0 >= nld) && (q0 < nld + nst);    // port 1 / port 2 carry a word of an sto
+    wire       p2s  = (q1 >= nld) && (q1 < nld + nst);
+    wire [5:0] qs0  = q0 - nld, qs1 = q1 - nld;           // its index among the sto words (word k = the low 3 bits)
+    wire       curs1 = (qs0 >= ns0), p2s1 = (qs1 >= ns0); // it is slot 1's
+    wire [31:0] st_addr  = {(curs1 ? sto_ea1[31:2] : sto_ea0[31:2]) + {27'b0, qs0[2:0]}, 2'b00};
+    wire [31:0] st2_addr = {(p2s1  ? sto_ea1[31:2] : sto_ea0[31:2]) + {27'b0, qs1[2:0]}, 2'b00};
+    wire [31:0] st_wdata  = curs1 ? std1[32 * qs0[2:0] +: 32] : std0[32 * qs0[2:0] +: 32];
+    wire [31:0] st2_wdata = p2s1  ? std1[32 * qs1[2:0] +: 32] : std0[32 * qs1[2:0] +: 32];
+    wire seq_ph = (seq_k != 5'd0);                        // r28 name (tb_mem2): the first access completed
+    reg [31:0] sv0, sv1, sv2, sv3, sv4, sv5, sv6, sv7, sv8, sv9, sv10, sv11, sv12, sv13, sv14, sv15;
+    wire [511:0] svv = {sv15, sv14, sv13, sv12, sv11, sv10, sv9, sv8, sv7, sv6, sv5, sv4, sv3, sv2, sv1, sv0};
     wire [4:0] i2a = first3 ? n3 : 5'd0;                  // index of each slot's word 0 in the order
     wire [4:0] i3a = first3 ? 5'd0 : n2;
-    wire [4:0] k0 = {1'b0, seq_k};
-    wire [4:0] k1 = k0 + 5'd1;
+    wire [5:0] kq0 = q0 - (q0 < nld ? 6'd0 : nst), kq1 = q1 - (q1 < nld ? 6'd0 : nst);
+    wire [4:0] k0 = curs ? 5'd31 : kq0[4:0];
+    wire [4:0] k1 = p2s  ? 5'd31 : kq1[4:0];
     // (pure functions: a function in a continuous assignment is re-evaluated only when its arguments change)
     function acc_is3; input [4:0] j; input f3; input [4:0] m2, m3; begin acc_is3 = f3 ? (j < m3) : (j >= m2); end endfunction
     wire cur3   = (nacc == 5'd0) ? 1'b0 : acc_is3(k0, first3, n2, n3);   // the access on the port now is slot 3's
@@ -460,13 +509,13 @@ module rvex_core #(
     wire [2:0] cur_w  = cur_w4[2:0];
     // MEM2-10 (r28, DUAL_D): the next access of the order goes out on port 2 at the same time; when the dual-port
     // L1D reports a hit for it (both plain hits, different words) both complete in this cycle (LDD-06: every phase)
-    wire dual_try = (DUAL_D != 0) && (k1 < nacc) && !(same_word && mem2_is_store && mem_is_store);   // a load next to a store of its word reads the old word
+    wire dual_try = (DUAL_D != 0) && (q1 < ntot) && !(same_word && mem2_is_store && mem_is_store) && !(nst != 6'd0 && d_we && d2_we && d_addr == d2_addr);   // a load next to a store of its word reads the old word
     wire p2_is3   = acc_is3(k1, first3, n2, n3);                          // port 2 carries the access after the one on port 1
     wire [4:0] p2_w4 = p2_is3 ? k1 - i3a : k1 - i2a;
     wire [2:0] p2_w  = p2_w4[2:0];
     function [31:0] accw; input [4:0] j, ka, kb; input dt; input [31:0] r1, r2;
-                          input [479:0] sv; begin   // word of access j (r32: the 15 kept words as one vector)
-        accw = (j == ka) ? r1 : (dt && j == kb) ? r2 : (j < 5'd15) ? sv[32 * j +: 32] : 32'd0;
+                          input [511:0] sv; begin   // word of access j (the 16 kept words as one vector)
+        accw = (j == ka) ? r1 : (dt && j == kb) ? r2 : (j < 5'd16) ? sv[32 * j +: 32] : 32'd0;
     end endfunction
     wire [31:0] ext_word2 = accw(i2a,         k0, k1, dual_try, d_rdata, d2_rdata, svv);
     wire [31:0] ext_word3 = accw(i3a,         k0, k1, dual_try, d_rdata, d2_rdata, svv);
@@ -509,9 +558,12 @@ module rvex_core #(
     wire [31:0] acc_a2 = ldo2 ? ldo_ea2 : (ldq2 || stq2) ? ldq_ea2 : ldd2 ? ldd_ea2 : mem_ea2;   // the address of each slot's access (word 0)
     wire [31:0] acc_a3 = ldo3 ? ldo_ea3 : (ldq3 || stq3) ? ldq_ea3 : ldd3 ? ldd_ea3 : mem_ea;
     wire [31:0] base_word2 = piu_hit2 ? piu_rdata2 : EXT_DMEM ? ext_word2 : dmem[dmem_word_addr2];
-    assign dmem_word2 = base_word2;
+    // ST-06 (bare): a slot-2 / 3 store of a word an sto of the packet stores merges into the sto's word (slot order)
+    wire [32:0] sfw2 = stfw(dmem_word_addr2, sto_wa0, sto_wa1, sto_ok0, sto_ok1, std0, std1);
+    wire [32:0] sfw3 = stfw(dmem_word_addr,  sto_wa0, sto_wa1, sto_ok0, sto_ok1, std0, std1);
+    assign dmem_word2 = (sfw2[32] && mem2_is_store && !EXT_DMEM) ? sfw2[31:0] : base_word2;
     // bare (or the PIU window) only: a slot-3 store merges into slot 2's stored word; in EXT mode the port already returns it
-    assign dmem_word3 = (same_word && mem2_is_store && mem_is_store && (piu_hit || !EXT_DMEM)) ? mem_store2 : dmem_word;
+    assign dmem_word3 = (same_word && mem2_is_store && mem_is_store && (piu_hit || !EXT_DMEM)) ? mem_store2 : (sfw3[32] && mem_is_store && !EXT_DMEM) ? sfw3[31:0] : dmem_word;
 
     // ---- control unit (slot 0) ----
     wire [PC_W-1:0] c_pc_goto; wire [31:0] c_link; wire c_taken, c_wlink, c_xnop, c_rfi, c_v;
@@ -658,7 +710,9 @@ module rvex_core #(
              : co ? (s[22:17] == d)
              : lo ? (s[22:17] == d)
              : im ? (s[22:17] == d || s[16:11] == d)
-                  : (s[22:17] == d || s[16:11] == d || s[10:5] == d); end endfunction
+                  : (s[22:17] == d || s[16:11] == d || s[10:5] == d);
+        // r36 sto.md ST-09: an sto of slot 0 / 1 (pair = 0) reads the quads [22:19] / [10:7] and the base [16:11]
+        if (!pair && STO != 0 && s[31:25] == `MEM_STO) fhit = (s[22:19] == d[5:2] || s[16:11] == d || s[10:7] == d[5:2]); end endfunction
     // every signal the match reads is an argument (a continuous assignment re-evaluates on its operands only)
     function fdep; input [5:0] d; input [255:0] pk; input c0; begin
         fdep = fhit(d, pk[31:0], 1'b0) || fhit(d, pk[63:32], 1'b0) || fhit(d, pk[95:64], 1'b1) || fhit(d, pk[127:96], 1'b1) ||
@@ -672,22 +726,22 @@ module rvex_core #(
     assign fp_wait = running && !done && stall_cnt == 0 && !fstall && !slot0_is_stop && fp_dep;
     wire issue   = running && !done && stall_cnt == 0 && !fstall && !slot0_is_stop && !fp_wait;
     wire mem_acc = mem3_acc;
-    assign d_req   = issue && (k0 < nacc);
-    assign d_we    = cur3 ? (mem_is_store || stq3) : (mem2_is_store || stq2);
-    assign d_addr  = {(cur3 ? acc_a3[31:2] : acc_a2[31:2]) + {27'b0, cur_w}, 2'b00};
-    assign d_wdata = cur3 ? (stq3 ? stqw(cur_w[1:0], sq3a0, sq3a1, sq3b0, sq3b1) : mem_store)
+    assign d_req   = issue && (q0 < ntot);
+    assign d_we    = curs ? 1'b1 : cur3 ? (mem_is_store || stq3) : (mem2_is_store || stq2);
+    assign d_addr  = curs ? st_addr : {(cur3 ? acc_a3[31:2] : acc_a2[31:2]) + {27'b0, cur_w}, 2'b00};
+    assign d_wdata = curs ? st_wdata : cur3 ? (stq3 ? stqw(cur_w[1:0], sq3a0, sq3a1, sq3b0, sq3b1) : mem_store)
                           : (stq2 ? stqw(cur_w[1:0], sq2a0, sq2a1, sq2b0, sq2b1) : mem_store2);
-    assign d_word  = cur3 ? ((op3 == `MEM_LDW) || (op3 == `MEM_STW) || stq3) : ((op2 == `MEM_LDW) || (op2 == `MEM_STW) || stq2);
+    assign d_word  = curs ? 1'b1 : cur3 ? ((op3 == `MEM_LDW) || (op3 == `MEM_STW) || stq3) : ((op2 == `MEM_LDW) || (op2 == `MEM_STW) || stq2);
     wire   dstall  = d_req && !d_ready;
     // MEM2-04 / MEM2-05: the first of two external accesses completed: hold the packet one cycle (MEMSEQ)
     assign d2_req   = issue && dual_try;
-    assign d2_we    = p2_is3 ? (mem_is_store || stq3) : (mem2_is_store || stq2);
-    assign d2_addr  = {(p2_is3 ? acc_a3[31:2] : acc_a2[31:2]) + {27'b0, p2_w}, 2'b00};
-    assign d2_wdata = p2_is3 ? (stq3 ? stqw(p2_w[1:0], sq3a0, sq3a1, sq3b0, sq3b1) : mem_store)
+    assign d2_we    = p2s ? 1'b1 : p2_is3 ? (mem_is_store || stq3) : (mem2_is_store || stq2);
+    assign d2_addr  = p2s ? st2_addr : {(p2_is3 ? acc_a3[31:2] : acc_a2[31:2]) + {27'b0, p2_w}, 2'b00};
+    assign d2_wdata = p2s ? st2_wdata : p2_is3 ? (stq3 ? stqw(p2_w[1:0], sq3a0, sq3a1, sq3b0, sq3b1) : mem_store)
                              : (stq2 ? stqw(p2_w[1:0], sq2a0, sq2a1, sq2b0, sq2b1) : mem_store2);
     wire   dual_ok = dual_try && d2_hit;
     wire [4:0] seq_step = dual_ok ? 5'd2 : 5'd1;
-    wire   memseq  = d_req && d_ready && (k0 + seq_step < nacc);
+    wire   memseq  = d_req && d_ready && (q0 + {1'b0, seq_step} < ntot);
 
     // ---- performance indicator unit ----
     wire   active  = running && !done;
@@ -706,7 +760,7 @@ module rvex_core #(
     rvex_piu u_piu(.clk(clk), .reset(reset),
         .active(active), .commit(commit), .xnop_c(active && stall_cnt != 0), .fpstall_c(fp_wait),
         .istall_c(active && stall_cnt == 0 && fstall), .dstall_c(dstall),
-        .semstall_c(cur3 ? &acc_a3[DMEM_AW-1:8] : &acc_a2[DMEM_AW-1:8]), .memseq_c(memseq),
+        .semstall_c(curs ? 1'b0 : cur3 ? &acc_a3[DMEM_AW-1:8] : &acc_a2[DMEM_AW-1:8]), .memseq_c(memseq),
         .opv({op7, op6, op5, op4, op3, op2, op1, op0}),
         .ctrl0(slot0_is_ctrl), .taken0(slot0_is_ctrl && c_taken && !c_xnop),
         .ctrl1(slot1_is_ctrl), .taken1(c1_taken),   // mwbr.md MW-05
@@ -723,6 +777,8 @@ module rvex_core #(
               is_simd(op5) || sq_ok(op5, imt5, r1a5, r2a5, syl5[4:2]), is_simd(op4) || sq_ok(op4, imt4, r1a4, r2a4, syl4[4:2])}),
         .ld3((mem_acc && mem_is_load) || ldd3 || ldq3 || ldo3), .st3((mem_acc && mem_is_store) || stq3),   // LDD-07 / LQ-07 / LO-07: an ldd / ldq / ldo is one LD
         .ld2((mem2_acc && mem2_is_load) || ldd2 || ldq2 || ldo2), .st2((mem2_acc && mem2_is_store) || stq2),   // MEM2-05 (r28)
+        .st01({sto1, sto0}),   // sto.md ST-08: an sto is one ST op of 32 bytes; MISALIGN as SQS-03
+        .misal01({sto1 && !sto_io1 && sto_mis1, sto0 && !sto_io0 && sto_mis0}),
         // PIU-18: a test-and-set ldw on hw_sem (system only: EXT_DMEM) that found the lock taken
         // window decoded like rvex_system (d_addr[AW-1:8] all ones; Codex R20 C-1: [15:8] was wrong for AW != 16)
         .semfail3(EXT_DMEM && op3 == `MEM_LDW && &mem_ea[DMEM_AW-1:8] && dmem_word3[0]),
@@ -738,12 +794,12 @@ module rvex_core #(
     always @(posedge clk) begin
         if (reset) begin
             pc <= {PC_W{1'b0}}; stall_cnt <= 12'd0; running <= 1'b0; done <= 1'b0; cycles <= 32'd0;
-            stall_cycles <= 32'd0; istall_cycles <= 32'd0; seq_k <= 4'd0;
+            stall_cycles <= 32'd0; istall_cycles <= 32'd0; seq_k <= 5'd0;
             fpp_v4 <= 1'b0; fpp_v5 <= 1'b0; fpp_v6 <= 1'b0; fpp_v7 <= 1'b0;
             fpp_h4 <= 1'b0; fpp_h5 <= 1'b0; fpp_h6 <= 1'b0; fpp_h7 <= 1'b0;
             fpp_x4 <= 1'b0; fpp_x5 <= 1'b0; fpp_x6 <= 1'b0; fpp_x7 <= 1'b0;
             sv0 <= 32'd0; sv1 <= 32'd0; sv2 <= 32'd0; sv3 <= 32'd0; sv4 <= 32'd0; sv5 <= 32'd0; sv6 <= 32'd0;
-            sv7 <= 32'd0; sv8 <= 32'd0; sv9 <= 32'd0; sv10 <= 32'd0; sv11 <= 32'd0; sv12 <= 32'd0; sv13 <= 32'd0; sv14 <= 32'd0;
+            sv7 <= 32'd0; sv8 <= 32'd0; sv9 <= 32'd0; sv10 <= 32'd0; sv11 <= 32'd0; sv12 <= 32'd0; sv13 <= 32'd0; sv14 <= 32'd0; sv15 <= 32'd0;
             for (i=0;i<64;i=i+1) gr[i] <= 32'd0;
             for (i=0;i<8;i=i+1)  br[i] <= 1'b0;
         end else begin
@@ -770,9 +826,9 @@ module rvex_core #(
                 end else if (dstall) begin
                     stall_cycles <= stall_cycles + 1;    // D-cache miss: hold the packet
                 end else if (memseq) begin
-                    seq_k <= seq_k + seq_step[3:0];        // MEM2-04 / LDD-06 / LQ-06 / LO-06: keep the words done
-                    case (seq_k) 4'd0: sv0 <= d_rdata; 4'd1: sv1 <= d_rdata; 4'd2: sv2 <= d_rdata; 4'd3: sv3 <= d_rdata; 4'd4: sv4 <= d_rdata; 4'd5: sv5 <= d_rdata; 4'd6: sv6 <= d_rdata; 4'd7: sv7 <= d_rdata; 4'd8: sv8 <= d_rdata; 4'd9: sv9 <= d_rdata; 4'd10: sv10 <= d_rdata; 4'd11: sv11 <= d_rdata; 4'd12: sv12 <= d_rdata; 4'd13: sv13 <= d_rdata; default: sv14 <= d_rdata; endcase
-                    if (dual_ok) case (seq_k) 4'd0: sv1 <= d2_rdata; 4'd1: sv2 <= d2_rdata; 4'd2: sv3 <= d2_rdata; 4'd3: sv4 <= d2_rdata; 4'd4: sv5 <= d2_rdata; 4'd5: sv6 <= d2_rdata; 4'd6: sv7 <= d2_rdata; 4'd7: sv8 <= d2_rdata; 4'd8: sv9 <= d2_rdata; 4'd9: sv10 <= d2_rdata; 4'd10: sv11 <= d2_rdata; 4'd11: sv12 <= d2_rdata; 4'd12: sv13 <= d2_rdata; default: sv14 <= d2_rdata; endcase
+                    seq_k <= seq_k + seq_step;        // MEM2-04 / LDD-06 / LQ-06 / LO-06: keep the words done
+                    if (!curs) case (k0) 5'd0: sv0 <= d_rdata; 5'd1: sv1 <= d_rdata; 5'd2: sv2 <= d_rdata; 5'd3: sv3 <= d_rdata; 5'd4: sv4 <= d_rdata; 5'd5: sv5 <= d_rdata; 5'd6: sv6 <= d_rdata; 5'd7: sv7 <= d_rdata; 5'd8: sv8 <= d_rdata; 5'd9: sv9 <= d_rdata; 5'd10: sv10 <= d_rdata; 5'd11: sv11 <= d_rdata; 5'd12: sv12 <= d_rdata; 5'd13: sv13 <= d_rdata; 5'd14: sv14 <= d_rdata; default: sv15 <= d_rdata; endcase   // ST-07: indices of the slot-2 / 3 accesses
+                    if (dual_ok && !p2s) case (k1) 5'd0: sv0 <= d2_rdata; 5'd1: sv1 <= d2_rdata; 5'd2: sv2 <= d2_rdata; 5'd3: sv3 <= d2_rdata; 5'd4: sv4 <= d2_rdata; 5'd5: sv5 <= d2_rdata; 5'd6: sv6 <= d2_rdata; 5'd7: sv7 <= d2_rdata; 5'd8: sv8 <= d2_rdata; 5'd9: sv9 <= d2_rdata; 5'd10: sv10 <= d2_rdata; 5'd11: sv11 <= d2_rdata; 5'd12: sv12 <= d2_rdata; 5'd13: sv13 <= d2_rdata; 5'd14: sv14 <= d2_rdata; default: sv15 <= d2_rdata; endcase
                 end else if (fp_wait) begin
                     // FP-14: the pending FP writes land this cycle; the packet issues in the next one
                 end else if (slot0_is_stop) begin
@@ -801,6 +857,28 @@ module rvex_core #(
                         if (dst1 != 6'd0) gr[dst1] <= alu1_r; br[dbr1] <= alu1_c;
                     end else if (is_cmp(op1) && dst1 == 6'd0) br[dbr1] <= alu1_r[0];
                     else if (op1 != `OP_NOP && val1 && dst1 != 6'd0) gr[dst1] <= res1;
+
+                    //--------------- sto.md ST-02 / ST-05: slot 0's sto, then slot 1's (bare; EXT: the write accesses) ---------------
+                    if (sto_ok0 && !EXT_DMEM) begin
+                        dmem[sto_wa0 + 3'd0] <= std0[32 * 0 +: 32];
+                        dmem[sto_wa0 + 3'd1] <= std0[32 * 1 +: 32];
+                        dmem[sto_wa0 + 3'd2] <= std0[32 * 2 +: 32];
+                        dmem[sto_wa0 + 3'd3] <= std0[32 * 3 +: 32];
+                        dmem[sto_wa0 + 3'd4] <= std0[32 * 4 +: 32];
+                        dmem[sto_wa0 + 3'd5] <= std0[32 * 5 +: 32];
+                        dmem[sto_wa0 + 3'd6] <= std0[32 * 6 +: 32];
+                        dmem[sto_wa0 + 3'd7] <= std0[32 * 7 +: 32];
+                    end
+                    if (sto_ok1 && !EXT_DMEM) begin
+                        dmem[sto_wa1 + 3'd0] <= std1[32 * 0 +: 32];
+                        dmem[sto_wa1 + 3'd1] <= std1[32 * 1 +: 32];
+                        dmem[sto_wa1 + 3'd2] <= std1[32 * 2 +: 32];
+                        dmem[sto_wa1 + 3'd3] <= std1[32 * 3 +: 32];
+                        dmem[sto_wa1 + 3'd4] <= std1[32 * 4 +: 32];
+                        dmem[sto_wa1 + 3'd5] <= std1[32 * 5 +: 32];
+                        dmem[sto_wa1 + 3'd6] <= std1[32 * 6 +: 32];
+                        dmem[sto_wa1 + 3'd7] <= std1[32 * 7 +: 32];
+                    end
 
                     //--------------- writeback slot 2 ---------------
                     if (slot2_is_mem) begin                 // r28 (MEM2-01): slot-2 memory unit
@@ -907,7 +985,7 @@ module rvex_core #(
                     fpp_h6 <= fxp6 && dst6 != 6'd0 && !(gw7 && dst7 == (dst6 | 6'd1));
                     fpp_h7 <= fxp7 && dst7 != 6'd0;
                     fpp_x4 <= fx4; fpp_x5 <= fx5; fpp_x6 <= fx6; fpp_x7 <= fx7;
-                    seq_k <= 4'd0;                          // MEM2-04: the next packet starts with its first access
+                    seq_k <= 5'd0;                          // MEM2-04: the next packet starts with its first access
                     if (slot0_is_ctrl && c_xnop) begin
                         stall_cnt <= c_xnop_n;              // NEW: XNOP stall n cycles
                         pc <= pc_seq;                       // hwloop.md HL-02: an XNOP in the END packet loops back
