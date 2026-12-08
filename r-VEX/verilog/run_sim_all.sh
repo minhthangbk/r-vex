@@ -96,6 +96,7 @@ run tb_ldo               "$CORE"                               tb_ldo.v       # 
 run tb_sto               "$CORE"                               tb_sto.v   -DDUAL=0   # r36 sto.md ST-01..09: 256-bit stores of slots 0 / 1
 run tb_sto_dual          "$CORE"                               tb_sto.v   -DDUAL=1   # ... with the DUAL_D port
 run tb_cpair             "$CORE"                               tb_cpair.v     # r36 cpair.md CP-01..07: hadd2p / hsub2p on GR pairs
+run tb_sto_cpair         "$CORE"                               tb_sto_cpair.v # r36 sto.md / cpair.md (Codex R67-02): sto + pair op at loop ends, branches, D holds
 # r28 (reviews/contracts/simd16.md): SIMD16 unit vectors from the reference model, then through the core
 SMREF=${SMREF:-../../../toolchain/sim/simd16ref.py}   # the gate runs a copy of this directory and passes the path
 [ -f "$SMREF" ] || { echo "FAIL tb_simd16: reference model $SMREF not found (set SMREF)"; exit 2; }
