@@ -42,6 +42,12 @@ module tb_sto;
         .d_ready(rdy), .d2_req(d2_req), .d2_we(d2_we), .d2_addr(d2_addr), .d2_wdata(d2_wdata),
         .d2_rdata(xm[d2_addr[15:2]]), .d2_hit(hit2), .stall_cycles(),
         .i_req(), .i_addr(), .i_rdata(ipk), .i_ready(are), .istall_cycles());
+    // RR-11 (r36 fix review 1 F4): cycles with an I / D request or a commit of a core that has reached done, counted over
+    // the whole run up to $finish (as tb_sto_cpair's `late`) and checked last, after a 64-cycle tail (ST-M182 / ST-M183)
+    integer late = 0;
+    always @(posedge clk) if ((b.done === 1'b1 && (b.i_req | b.d_req | b.d2_req | b.commit) !== 1'b0) ||
+                              (e.done === 1'b1 && (e.i_req | d_req | d2_req | e.commit) !== 1'b0) ||
+                              (o.done === 1'b1 && (o.i_req | o.d_req | o.d2_req | o.commit) !== 1'b0)) late = late + 1;
     reg [31:0] xa [0:63], xv [0:63]; reg xw [0:63], xq [0:63]; integer nx = 0, np2 = 0; reg pin2 = 0, sw23 = 0;   // the expected accesses
     // access log of e, port 1 first within a cycle (port 2 completes with port 1)
     reg [31:0] la [0:63], lv [0:63]; reg lw [0:63], lq [0:63]; integer nl = 0, clash = 0, nd = 0, ndst = 0, nsem = 0;
@@ -300,6 +306,8 @@ module tb_sto;
         k = 0; repeat (8) begin @(posedge clk); #1;
             if ((d_req | d2_req | b.i_req | e.i_req | o.i_req | b.commit | e.commit | o.commit) !== 1'b0) k = k + 1; end
         chk("DRAIN no D / I request after done", k, 0); chk("DRAIN done stays", {b.done, e.done, o.done}, 3'b111);
+        repeat (64) @(posedge clk); #1;
+        chk("DRAIN no request after done until the end", late, 0); chk("DRAIN done stays to the end", {b.done, e.done, o.done}, 3'b111);
         $display("STO DUAL=%0d: %0d passed, %0d failed", `DUAL, pass, fail);
         $display("RESULT: STO %s", fail == 0 ? "PASSED" : "FAILED");
         $finish;

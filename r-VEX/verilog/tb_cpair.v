@@ -27,6 +27,11 @@ module tb_cpair;
         .d_req(), .d_we(), .d_addr(), .d_wdata(), .d_word(), .d_rdata(32'd0), .d_ready(1'b1),
         .d2_req(), .d2_we(), .d2_addr(), .d2_wdata(), .d2_rdata(32'd0), .d2_hit(1'b0), .stall_cycles(),
         .i_req(), .i_addr(), .i_rdata(ipk), .i_ready(aro), .istall_cycles());
+    // RR-11 (r36 fix review 1 F4): cycles with an I / D request or a commit of a core that has reached done, counted over
+    // the whole run up to $finish (as tb_sto_cpair's `late`) and checked last, after a 64-cycle tail (CP-M151 / CP-M152)
+    integer late = 0;
+    always @(posedge clk) if ((c.done === 1'b1 && (c.i_req | c.d_req | c.d2_req | c.commit) !== 1'b0) ||
+                              (o.done === 1'b1 && (o.i_req | o.d_req | o.d2_req | o.commit) !== 1'b0)) late = late + 1;
     always @(posedge clk) if (!reset) begin
         if (c.commit) arc <= 1'b0;
         if (o.commit) aro <= 1'b0;
@@ -154,6 +159,8 @@ module tb_cpair;
         k = 0; repeat (8) begin @(posedge clk); #1;
             if ((c.i_req | o.i_req | c.d_req | o.d_req | c.d2_req | o.d2_req | c.commit | o.commit) !== 1'b0) k = k + 1; end
         chk("DRAIN no request after done", k, 0); chk("DRAIN done stays", {c.done, o.done}, 2'b11);
+        repeat (64) @(posedge clk); #1;
+        chk("DRAIN no request after done until the end", late, 0); chk("DRAIN done stays to the end", {c.done, o.done}, 2'b11);
         $display("tb_cpair: %0d passed, %0d failed", pass, fail);
         if (fail == 0) $display("RESULT: CPAIR PASSED"); else $display("RESULT: CPAIR FAILED");
         $finish;
