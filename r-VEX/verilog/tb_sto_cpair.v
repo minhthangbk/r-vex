@@ -14,6 +14,7 @@
 //   D  rows A, B, C, E again with D holds of 1, 2, 3, 7 and 20 cycles (every access, word 0 only, word 7 only) and I holds
 //      (each length with half of the pair-op slots, each slot with at least two lengths)
 //   E  a misaligned sto (1, 2, 3 bytes) in an ordinary packet, an END packet, beside a branch and beside an aligned sto
+//   Every program ends with a drain: no D / I request and no commit after done (RR-11, Codex R68-04)
 //   R  NR random programs of such packets (also ldw / stw of slots 2 / 3 on the same words)
 //   Illegal, not run: two sto and a control op, one sto and two branches (slots 0 / 1 are taken), a sto in slots 2..7.
 `timescale 1ns/1ps
@@ -22,13 +23,16 @@ module scp_x #(parameter DUAL = 0) (input clk, input reset, input start, output 
     reg [31:0] xm [0:16383];
     reg [31:0] la [0:4095], lv [0:4095]; reg lw [0:4095];
     integer nl = 0, sc = 0, nhold = 0, dl = 0, hmode = 0; reg imode = 0; reg [15:0] lf = 16'hACE1;
-    wire d_req, d_we, d2_req, d2_we; wire [31:0] d_addr, d_wdata, d2_addr, d2_wdata; wire [11:0] ia;
+    wire d_req, d_we, d2_req, d2_we, i_req; wire [31:0] d_addr, d_wdata, d2_addr, d2_wdata; wire [11:0] ia;
+    integer late = 0;                                // RR-11: cycles with a D or I request after done
+    wire busy = d_req || d2_req || i_req || c.commit;
+    always @(posedge clk) if (reset) late <= 0; else if (done && busy !== 1'b0) late <= late + 1;
     wire hit2 = DUAL && lf[5:4] != 2'b00;
     wire rdy  = sc >= (hmode == 0 || (hmode == 1 && nl % 8 == 0) || (hmode == 2 && nl % 8 == 7) ? dl : 0);
     rvex_core #(.EXT_IMEM(1), .EXT_DMEM(1), .DUAL_D(DUAL)) c(.clk(clk), .reset(reset), .start(start), .done(done), .cycles(),
         .d_req(d_req), .d_we(d_we), .d_addr(d_addr), .d_wdata(d_wdata), .d_word(), .d_rdata(xm[d_addr[15:2]]), .d_ready(rdy),
         .d2_req(d2_req), .d2_we(d2_we), .d2_addr(d2_addr), .d2_wdata(d2_wdata), .d2_rdata(xm[d2_addr[15:2]]), .d2_hit(hit2),
-        .stall_cycles(), .i_req(), .i_addr(ia), .i_rdata(tb_sto_cpair.prog[ia]), .i_ready(!imode || lf[1:0] != 2'b00), .istall_cycles());
+        .stall_cycles(), .i_req(i_req), .i_addr(ia), .i_rdata(tb_sto_cpair.prog[ia]), .i_ready(!imode || lf[1:0] != 2'b00), .istall_cycles());
     always @(posedge clk) begin
         lf <= {lf[14:0], lf[15] ^ lf[13] ^ lf[12] ^ lf[10]};
         if (reset) begin nl <= 0; sc <= 0; nhold <= 0; end
@@ -129,7 +133,7 @@ module tb_sto_cpair;
         else begin fail = fail + 1; $display("FAIL row %0d %0s got=%08x expected=%08x", row, name, got, expected);
             if (fail >= 30) begin $display("RESULT: STO_CPAIR FAILED"); $finish; end end
     end endtask
-    integer k;
+    integer k, nq;
     task chklog; input integer dual; integer bad, n; begin   // the access list of x / y
         bad = -1; n = dual ? y.nl : x.nl;
         chk(dual ? "y accesses" : "x accesses", n, nx);
@@ -152,6 +156,15 @@ module tb_sto_cpair;
         if (!(done_b === 1'b1 && done_x === 1'b1 && done_y === 1'b1)) begin
             $display("FAIL TIMEOUT tb_sto_cpair: row %0d: a core never reached STOP (%b%b%b) (RR-11)", row, done_b, done_x, done_y);
             $display("RESULT: STO_CPAIR FAILED"); $finish; end
+        // RR-11 (Codex R68-04): the drain after STOP, before any comparison: 8 cycles in a row without a request (cap 64)
+        nq = 0; w = 0;
+        while (nq < 8 && w < 64) begin @(posedge clk); #1; w = w + 1; nq = (x.busy === 1'b0 && y.busy === 1'b0 && b.commit === 1'b0) ? nq + 1 : 0; end
+        if (nq < 8) begin
+            $display("FAIL TIMEOUT tb_sto_cpair: row %0d: requests for 64 cycles after STOP (x %b%b%b, y %b%b%b: d, d2, i) (RR-11)", row,
+                     x.d_req, x.d2_req, x.i_req, y.d_req, y.d2_req, y.i_req);
+            $display("RESULT: STO_CPAIR FAILED"); $finish; end
+        chk("DRAIN no request after done (EXT)", x.late, 0); chk("DRAIN no request after done (DUAL)", y.late, 0);
+        chk("DRAIN done stays", {done_b, done_x, done_y}, 3'b111);
         for (k = 0; k < 64; k = k + 1) if (b.gr[k] !== g[k] || x.c.gr[k] !== g[k] || y.c.gr[k] !== g[k]) begin
             chk("GR (bare)", {k[31:0], b.gr[k]}, {k[31:0], g[k]}); chk("GR (EXT)", {k[31:0], x.c.gr[k]}, {k[31:0], g[k]}); chk("GR (DUAL)", {k[31:0], y.c.gr[k]}, {k[31:0], g[k]}); end
         for (k = W0; k < W0 + NW; k = k + 1) if (b.dmem[k] !== mm[k] || x.xm[k] !== mm[k] || y.xm[k] !== mm[k]) begin

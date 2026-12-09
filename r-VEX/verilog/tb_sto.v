@@ -292,6 +292,14 @@ module tb_sto;
             chk("F 0x10 in slots 2 / 3: no quad match", b.u_piu.fpstall - fp_b, 0); end
         row = 0; k = 0; nl = 0; repeat (8) begin @(posedge clk); #1; if (d_req || d2_req) k = k + 1; end
         chk("DRAIN no D request", k, 0);
+        // DRAIN 2 (RR-11, Codex R68-04): a STOP on the three cores (cap 100), then 8 cycles with no D / I request and no commit
+        ipk = {224'd0, `OP_STOP, 25'd0}; arb = 1; are = 1; aro = 1; j = 0;
+        while (!(b.done === 1'b1 && e.done === 1'b1 && o.done === 1'b1) && j < 100) begin @(posedge clk); #1; j = j + 1; end
+        if (!(b.done === 1'b1 && e.done === 1'b1 && o.done === 1'b1)) begin fail = fail + 1;
+            $display("TIMEOUT tb_sto: no STOP of the three cores within 100 cycles (%b%b%b) (RR-11)", b.done, e.done, o.done); end
+        k = 0; repeat (8) begin @(posedge clk); #1;
+            if ((d_req | d2_req | b.i_req | e.i_req | o.i_req | b.commit | e.commit | o.commit) !== 1'b0) k = k + 1; end
+        chk("DRAIN no D / I request after done", k, 0); chk("DRAIN done stays", {b.done, e.done, o.done}, 3'b111);
         $display("STO DUAL=%0d: %0d passed, %0d failed", `DUAL, pass, fail);
         $display("RESULT: STO %s", fail == 0 ? "PASSED" : "FAILED");
         $finish;

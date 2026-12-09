@@ -146,6 +146,14 @@ module tb_cpair;
         end
         // D4: R0:R1 destination (r0 stays 0, r1 written), R62:R63 (CP-04), per slot
         for (f = 0; f < 8; f = f + 1) begin fill; rp2(at(f, cp(0, 0, 62, 0)), 1); chk("CP-04 r0", c.gr[0], 0); rp2(at(f, cp(1, 62, 0, 6)), 1); rp2(0, 1); compare; end
+        // DRAIN (RR-11, Codex R68-04): a STOP on both cores (cap 100), then 8 cycles with no I / D request and no commit
+        row = 0; pk1 = {224'd0, `OP_STOP, 25'd0}; ipk = pk1; arc = 1; aro = 1; j = 0;
+        while (!(c.done === 1'b1 && o.done === 1'b1) && j < 100) begin @(posedge clk); #1; j = j + 1; end
+        if (!(c.done === 1'b1 && o.done === 1'b1)) begin fail = fail + 1;
+            $display("TIMEOUT tb_cpair: no STOP of both cores within 100 cycles (%b%b) (RR-11)", c.done, o.done); end
+        k = 0; repeat (8) begin @(posedge clk); #1;
+            if ((c.i_req | o.i_req | c.d_req | o.d_req | c.d2_req | o.d2_req | c.commit | o.commit) !== 1'b0) k = k + 1; end
+        chk("DRAIN no request after done", k, 0); chk("DRAIN done stays", {c.done, o.done}, 2'b11);
         $display("tb_cpair: %0d passed, %0d failed", pass, fail);
         if (fail == 0) $display("RESULT: CPAIR PASSED"); else $display("RESULT: CPAIR FAILED");
         $finish;
